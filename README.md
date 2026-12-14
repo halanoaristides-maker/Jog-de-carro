@@ -19,15 +19,30 @@ O menu é organizado em abas grandes, tudo na horizontal:
 - **👥 Amigos** — criar um grupo com amigos (sala) ou entrar com o código, e conversar: **chat em grupo** da sala e **conversas individuais (DM)** com cada piloto. O chat funciona dentro da sala, com quem estiver nela.
 - **🚗 Carros** — garagem completa, com o ícone de cada carro, cores, preços e moedas.
 - **🗺️ Mapa** — escolha do mapa da partida, com miniatura de cada um: **Cidade Europeia ao Entardecer** ou **Costa Ensolarada** (dia de sol, mar, praia, palmeiras, montanhas e ponte). O mapa escolhido pelo **dono da sala** vale pra corrida de todo mundo; quem entra vê o mapa atual.
+- **🛒 Loja** — pacotes de moedas pra comprar os carros da garagem (pagamento em breve, ver abaixo).
 - **ℹ️ Créditos** — créditos do criador do jogo.
 
-**Som no iPhone:** enquanto o áudio estiver bloqueado pelo navegador, aparece o aviso **"🔊 Toque para ativar o som"** no topo — basta tocar em qualquer lugar da tela que a música e os efeitos liberam (se o iPhone estiver no silencioso, tire do silencioso também).
+**Som no iPhone:** a música e os efeitos agora são **arquivos de áudio de verdade** (`public/audio/*.mp3`, gerados por código) tocados como mídia — no iPhone isso funciona bem melhor que o som sintetizado ao vivo (WebAudio), que a chavinha de silencioso corta. Enquanto o navegador não liberar, aparece o aviso **"🔊 Toque para ativar o som"** no topo: basta tocar em qualquer lugar da tela.
+
+## 🛒 Loja de moedas (pagamento em breve)
+
+A aba **🛒 Loja** já mostra os pacotes de moedas (1.000 por R$ 4,99 · 5.500 por R$ 19,99 · 15.000 por R$ 44,99 · 40.000 por R$ 99,99), o saldo atual e serve pra comprar os carros da garagem. **O pagamento ainda não está ativado**: tocar em "Comprar" só mostra o aviso de que falta conectar a conta de pagamentos — nenhuma compra é simulada e nenhuma moeda é creditada sem pagamento real confirmado. Nenhum dado de cartão é pedido dentro do jogo.
+
+### O que o Halano precisa fazer pra ativar (Mercado Pago)
+
+1. **Conta no Mercado Pago** — o Halano já tem uma; é ela que vai receber o dinheiro das vendas, via **Pix e cartão**.
+2. Criar uma **aplicação** no painel de desenvolvedores do Mercado Pago (mercadopago.com.br/developers) e gerar as **credenciais de produção**. A credencial secreta (Access Token) vai **só como variável de ambiente no Render** — nunca no código, nunca no GitHub, nunca mandada por mensagem.
+3. Avisar o Muse que a conta está pronta (sem mandar a senha nem o token pelo chat): aí a integração é feita no servidor — criar a preferência de pagamento (Checkout Pro), mandar o jogador pra página do Mercado Pago e creditar as moedas só depois da confirmação do pagamento (webhook).
+4. **Taxas:** o Mercado Pago cobra uma taxa por venda (varia conforme Pix/cartão e prazo de recebimento) — conferir a tabela atual no site deles antes de fechar os preços dos pacotes.
+5. **Obrigações de quem vende:** vender de verdade gera obrigações fiscais (declarar a renda, e dependendo do volume, formalizar como MEI/empresa) e de consumidor (ex.: reembolso em até 7 dias em compra online). Vale se informar antes de abrir a loja pro público.
+
+> Pra creditar moedas compradas de forma confiável entre aparelhos, o ideal futuro é o jogador ter uma conta no jogo (hoje moedas/garagem ficam no navegador de cada um).
 
 ## 📱 Jogo todo na horizontal + som
 
 O jogo agora é **totalmente na horizontal, desde a tela de início**: menu, lobby, garagem, chat e resultados foram adaptados ao formato paisagem em colunas (garagem à esquerda com o **ícone de cada carro ao lado do nome**, na cor escolhida; criar/entrar na sala e chat no meio; prévia da pista à direita). No lobby, cada piloto aparece com o **mini ícone do carro dele**. No primeiro toque no celular, o jogo já tenta entrar em **tela cheia e travar a orientação na horizontal**; se o aparelho estiver em pé, aparece o aviso **"Gire o celular"** também no menu (com opção de continuar assim mesmo). No computador, o layout aproveita a largura da janela sem forçar tela cheia.
 
-**Som 100% sintetizado por código** (nenhum arquivo de música/efeito com direitos autorais): **música temática original** estilo corrida arcade (batida eletrônica a 124 BPM) tocando no menu/lobby/garagem, que abaixa e some durante a corrida — quando assume o **motor que sobe de tom com a velocidade**, **nitro**, **chiado de drift**, **batida**, **quase-batida**, contagem 3-2-1-VAI, fanfarra e moedas na chegada e cliques nos botões. A música volta nos resultados e no menu. O botão **🔊/🔇** (no topo do menu e no HUD da corrida) liga/desliga tudo e a preferência fica salva. Como os navegadores exigem, o áudio só começa **depois do primeiro toque/clique** na tela.
+**Som em arquivos MP3 originais gerados por código** (pasta `public/audio/`, nenhum áudio com direitos autorais): **música temática** estilo corrida arcade (124 BPM, loop de ~15s) tocando no menu/lobby/garagem, que abaixa e some durante a corrida — quando assume o **motor em loop que sobe de tom com a velocidade**, **nitro**, **chiado de drift**, **batida**, **quase-batida**, contagem 3-2-1-VAI, fanfarra e moedas na chegada e cliques nos botões. A música volta nos resultados e no menu, e pausa ao sair da aba. O botão **🔊/🔇** (no topo do menu e no HUD da corrida) liga/desliga tudo e a preferência fica salva. Como os navegadores exigem, o áudio só começa **depois do primeiro toque/clique** na tela.
 
 O visual da corrida foi refeito, todo desenhado por código (arte original, sem copiar nenhum jogo comercial). O mapa atual é uma **cidade europeia ao entardecer**, inspirada no clima dos vídeos de gameplay que serviram de referência:
 
@@ -106,6 +121,7 @@ asfalto-neon-multiplayer/
     ├── game.js             ← jogo em canvas + garagem/moedas (localStorage)
     ├── manifest.webmanifest← PWA: nome, ícone, tela cheia horizontal
     ├── sw.js               ← service worker (cache do app, network-first)
+    ├── audio/              ← música e efeitos MP3 originais gerados por código
     └── icons/              ← ícones do app (192, 512 e Apple)
 ```
 

@@ -7,7 +7,7 @@ const { WebSocketServer } = require('ws');
 
 const PORT = process.env.PORT || 3000;
 const PUBLIC = path.join(__dirname, 'public');
-const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4' };
 
 const server = http.createServer((req, res) => {
   let urlPath = decodeURIComponent(req.url.split('?')[0]);
@@ -16,10 +16,27 @@ const server = http.createServer((req, res) => {
   if (!file.startsWith(PUBLIC)) { res.writeHead(403); return res.end('Forbidden'); }
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404); return res.end('Não encontrado'); }
-    const headers = { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' };
+    const headers = { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Accept-Ranges': 'bytes' };
     // PWA: service worker e manifest sempre frescos, pra atualização chegar rápido.
     if (urlPath === '/sw.js' || urlPath === '/manifest.webmanifest') headers['Cache-Control'] = 'no-cache';
     if (urlPath === '/sw.js') headers['Service-Worker-Allowed'] = '/';
+    // Range: o Safari/iPhone pede trechos do MP3 (loop/seek de <audio>).
+    const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+    if (range && (range[1] || range[2])) {
+      let start = range[1] ? parseInt(range[1], 10) : 0;
+      let end = range[2] ? parseInt(range[2], 10) : data.length - 1;
+      if (!range[1]) { start = Math.max(0, data.length - parseInt(range[2], 10)); end = data.length - 1; }
+      end = Math.min(end, data.length - 1);
+      if (start > end || start >= data.length) {
+        res.writeHead(416, { 'Content-Range': `bytes */${data.length}` });
+        return res.end();
+      }
+      headers['Content-Range'] = `bytes ${start}-${end}/${data.length}`;
+      headers['Content-Length'] = end - start + 1;
+      res.writeHead(206, headers);
+      return res.end(data.subarray(start, end + 1));
+    }
+    headers['Content-Length'] = data.length;
     res.writeHead(200, headers);
     res.end(data);
   });
