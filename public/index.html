@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Asfalto Neon Multiplayer</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="rotate">🔄 Gire o celular para a horizontal para correr melhor</div>
+
+<header>
+  <h1>🏎️ ASFALTO <span>NEON</span> <small>multiplayer</small></h1>
+  <div id="wallet">🪙 <b id="coins">0</b></div>
+</header>
+
+<main>
+  <section id="panel">
+    <div class="card" id="menuCard">
+      <label>Seu nome de piloto</label>
+      <input id="name" maxlength="20" placeholder="Ex.: Halano">
+      <div class="row">
+        <button id="createBtn" class="primary">Criar sala</button>
+      </div>
+      <div class="row">
+        <input id="code" maxlength="5" placeholder="CÓDIGO" style="text-transform:uppercase">
+        <button id="joinBtn">Entrar na sala</button>
+      </div>
+      <p class="hint">Crie uma sala e mande o código pros amigos, ou entre com o código que te passaram. Até 8 pilotos.</p>
+      <p id="connStatus" class="hint">Conectando…</p>
+    </div>
+
+    <div class="card hidden" id="lobbyCard">
+      <h2>Sala <span id="roomCode"></span></h2>
+      <p class="hint">Compartilhe o código com seus amigos.</p>
+      <ul id="players"></ul>
+      <button id="startBtn" class="primary hidden">🏁 Iniciar corrida</button>
+      <p id="waitHost" class="hint hidden">Aguardando o dono da sala iniciar…</p>
+      <button id="leaveBtn" class="ghost">Sair da sala</button>
+    </div>
+
+    <div class="card" id="garageCard">
+      <h2>🚗 Garagem</h2>
+      <div id="cars"></div>
+      <label>Cor do carro</label>
+      <div id="colors"></div>
+      <p class="hint">Moedas são ganhas por posição em cada corrida: 1º = 800, 2º = 600, 3º = 450, 4º = 350, 5º = 250, 6º = 180, 7º = 120, 8º = 80.</p>
+    </div>
+
+    <div class="card hidden" id="chatCard">
+      <h2>💬 Chat</h2>
+      <div class="row">
+        <select id="chatTarget"><option value="group">Grupo da sala</option></select>
+      </div>
+      <div id="chatLog"></div>
+      <div class="row">
+        <input id="chatInput" maxlength="300" placeholder="Escreva uma mensagem…">
+        <button id="chatSend" class="primary">Enviar</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="gameWrap">
+    <canvas id="game"></canvas>
+    <div id="hud" class="hidden">
+      <div id="hudPos">1º/1</div>
+      <div id="hudDist">0 m</div>
+      <div id="hudSpeed">0 km/h</div>
+      <div id="nitroBar"><div id="nitroFill"></div></div>
+      <div id="countdown" class="hidden">3</div>
+      <div id="ranking"></div>
+    </div>
+    <div id="touch" class="hidden">
+      <div class="tleft"><button id="btnLeft">◀</button><button id="btnRight">▶</button></div>
+      <div class="tright"><button id="btnBrake">FREIO</button><button id="btnNitro">NITRO 🔥</button></div>
+    </div>
+    <div id="results" class="hidden"></div>
+  </section>
+</main>
+<script src="game.js"></script>
+</body>
+</html>
