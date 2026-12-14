@@ -148,3 +148,26 @@ asfalto-neon-multiplayer/
 - Gráficos são pseudo-3D em canvas 2D (estilo arcade, arte original desenhada por código), não 3D realista de console — a meta é lembrar o clima dos arcades de supercarro, sem copiar arte de nenhum jogo comercial.
 - A tela cheia automática pode ser bloqueada pelo navegador quando não houve toque recente (ex.: quem entrou na sala e o dono iniciou); nesse caso a corrida ocupa a tela inteira via CSS e o botão ⛶ ativa a tela cheia de verdade. No iPhone/Safari não existe tela cheia de elemento — instalar como app (PWA) resolve.
 - Sem login: trocar de navegador/aparelho zera moedas e garagem.
+
+---
+
+## 🚀 Lançamento nas lojas (Play Store / App Store)
+
+Kit completo em [`lojas/`](lojas/FICHA-LOJAS.md): ficha das lojas em pt-BR,
+classificação etária, respostas de segurança de dados/privacidade, checklist
+do Halano (contas de desenvolvedor: Play US$ 25 uma vez; Apple US$ 99/ano) e
+o que já está pronto.
+
+- **Android (primeiro):** TWA via Bubblewrap — config em
+  `lojas/android/twa-manifest.json` (package `com.halano.asfaltoneon`),
+  ícones adaptativos, splash, gráfico de destaque e modelo de
+  `assetlinks.json`. Gerar o AAB: ver `lojas/android/README-ANDROID.md`
+  (precisa de Node + JDK 17; não compilado neste ambiente).
+- **iOS (depois):** Capacitor — config em `lojas/capacitor/`, ícone 1024 e
+  splash. Exige Mac/Xcode + Apple Developer: ver `lojas/ios/README-IOS.md`.
+- **Privacidade:** `public/privacidade.html` (URL pública
+  `/privacidade.html` após deploy), linkada nos Créditos do jogo.
+- **Compras:** moedas dentro dos apps das lojas exigem Google Play
+  Billing/Apple IAP (15–30%); Mercado Pago vale só na web/PWA. A flag
+  `STORE_PLATFORM` em `public/game.js` já troca o comportamento da loja
+  conforme a plataforma, sem cobrança real implementada.
