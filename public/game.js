@@ -198,10 +198,15 @@ function handle(m) {
 
 // ---------- canvas / tela cheia horizontal ----------
 const canvas = $('game'), ctx = canvas.getContext('2d');
+// Desempenho: DPR com teto menor no celular e escala adaptativa — se o fps
+// cair durante a corrida, a resolução interna do canvas diminui sozinha
+// (o tamanho na tela continua o mesmo) até o jogo voltar a ficar fluido.
+let perfScale = 1, frameEmaMs = 16, frameCount = 0;
 function resize() {
-  const dpr = Math.min(2, devicePixelRatio || 1);
-  canvas.width = Math.round(canvas.clientWidth * dpr);
-  canvas.height = Math.round(canvas.clientHeight * dpr);
+  const cap = matchMedia('(pointer:coarse)').matches ? 1.5 : 2;
+  const dpr = Math.min(cap, devicePixelRatio || 1) * perfScale;
+  const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   if (!racing && !countdownOn) draw();
 }
 addEventListener('resize', resize);
@@ -519,6 +524,28 @@ const roadTex = (() => {
   return c;
 })();
 const roadPattern = ctx.createPattern(roadTex, 'repeat');
+const gradCache = new Map();
+function cachedGrad(key, make) { if (!gradCache.has(key)) { if (gradCache.size > 24) gradCache.clear(); gradCache.set(key, make()); } return gradCache.get(key); }
+const glowSprite = (() => { // brilho de poste/lanterna pré-renderizado
+  const c = document.createElement('canvas'); c.width = c.height = 96;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(48, 48, 2, 48, 48, 48);
+  grad.addColorStop(0, 'rgba(255,230,170,.85)'); grad.addColorStop(1, 'rgba(255,230,170,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 96, 96);
+  return c;
+})();
+const flameSprite = (() => { // chama de nitro pré-renderizada (sem gradiente por partícula)
+  const c = document.createElement('canvas'); c.width = 96; c.height = 160;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(48, 52, 2, 48, 72, 76);
+  grad.addColorStop(0, 'rgba(255,255,255,.95)');
+  grad.addColorStop(0.35, 'rgba(0,229,255,.85)');
+  grad.addColorStop(0.75, 'rgba(255,46,136,.55)');
+  grad.addColorStop(1, 'rgba(255,46,136,0)');
+  g.fillStyle = grad;
+  g.beginPath(); g.ellipse(48, 80, 42, 78, 0, 0, 7); g.fill();
+  return c;
+})();
 // textura de paralelepípedo (cobblestone) pré-renderizada
 const cobbleTex = (() => {
   const c = document.createElement('canvas'); c.width = 256; c.height = 256;
@@ -546,10 +573,16 @@ const cobblePattern = ctx.createPattern(cobbleTex, 'repeat');
 const AudioSys = {
   mode: 'menu', unlocked: false, wantEngine: false, lastCrashAt: 0, wasNitro: false,
   els: {}, pools: {},
+  // cache do último estado aplicado (evita mexer no <audio> a cada frame)
+  lastAudioAt: 0, lastRate: -1, lastEngVol: -1, lastDriftVol: -1, driftWanted: false,
+  lastNitroAt: 0, lastWhooshAt: 0,
 };
 function makeAudio(src, { loop = false, volume = 1 } = {}) {
   const a = new Audio(src);
   a.loop = loop; a.preload = 'auto'; a.volume = volume;
+  // preservesPitch=false: mudar o playbackRate vira só "tocar mais rápido"
+  // (sem o DSP de time-stretch, que no iPhone pesa muito e trava o jogo)
+  a.preservesPitch = false; a.webkitPreservesPitch = false; a.mozPreservesPitch = false;
   a.muted = !save.sound;
   if (a.setAttribute) { a.setAttribute('playsinline', ''); a.setAttribute('webkit-playsinline', ''); }
   return a;
@@ -561,7 +594,7 @@ function audioInit() {
   AudioSys.els.drift = makeAudio('audio/drift.mp3', { loop: true, volume: 0 });
   // pool de elementos por efeito: permite sons sobrepostos sem cortar o anterior
   for (const name of ['click', 'coin', 'beep', 'beep-final', 'nitro', 'whoosh', 'crash', 'fanfare']) {
-    AudioSys.pools[name] = [0, 1, 2].map(() => makeAudio(`audio/${name}.mp3`, { volume: 0.9 }));
+    AudioSys.pools[name] = [0, 1].map(() => makeAudio(`audio/${name}.mp3`, { volume: 0.9 })); // pool pequeno e reutilizado
     AudioSys.pools[name].idx = 0;
   }
 }
@@ -611,8 +644,8 @@ function playSfx(name, volume = 0.9) {
   audioInit();
   const pool = AudioSys.pools[name]; if (!pool) return;
   const el = pool[pool.idx++ % pool.length];
-  el.volume = volume;
-  try { el.currentTime = 0; } catch (e) {}
+  if (Math.abs(el.volume - volume) > 0.01) el.volume = volume;
+  if (!el.paused) { try { el.currentTime = 0; } catch (e) {} } // rebobina só se estava tocando
   tryPlay(el);
 }
 function sfxClick() { playSfx('click', 0.6); }
@@ -623,21 +656,22 @@ function sfxCrash() {
   AudioSys.lastCrashAt = now;
   playSfx('crash', 1);
 }
-function sfxWhoosh() { playSfx('whoosh', 0.8); }
-function sfxNitro() { playSfx('nitro', 0.95); }
+function sfxWhoosh() { const n = performance.now(); if (n - AudioSys.lastWhooshAt < 450) return; AudioSys.lastWhooshAt = n; playSfx('whoosh', 0.8); }
+function sfxNitro() { const n = performance.now(); if (n - AudioSys.lastNitroAt < 800) return; AudioSys.lastNitroAt = n; playSfx('nitro', 0.95); }
 function sfxBeep(final) { playSfx(final ? 'beep-final' : 'beep', 0.9); }
 function sfxFanfare() { playSfx('fanfare', 0.95); }
 // --- música do menu: arquivo em loop; some na corrida (motor assume) ---
 let musicFade = null;
-function fadeMusic(to, ms = 700) {
+function fadeMusic(to, ms = 350) {
   const el = AudioSys.els.menu; if (!el) return;
-  clearInterval(musicFade);
+  clearInterval(musicFade); musicFade = null;
+  if (to === 0 && el.paused) { el.volume = 0; return; } // já pausada: nada a fazer
   const from = el.volume, t0 = performance.now();
   musicFade = setInterval(() => {
     const k = Math.min(1, (performance.now() - t0) / ms);
     el.volume = from + (to - from) * k;
-    if (k >= 1) { clearInterval(musicFade); if (to === 0) el.pause(); }
-  }, 40);
+    if (k >= 1) { clearInterval(musicFade); musicFade = null; if (to === 0) el.pause(); } // timer morre aqui: nada roda durante a corrida
+  }, 50);
 }
 function setMusicMode(mode) {
   AudioSys.mode = mode;
@@ -653,24 +687,40 @@ function engineStart() {
   audioInit();
   if (!save.sound || !AudioSys.unlocked) return; // entra assim que o som liberar
   if (AudioSys.els.engine.paused) tryPlay(AudioSys.els.engine);
-  if (AudioSys.els.drift.paused) tryPlay(AudioSys.els.drift);
+  // drift NÃO liga aqui: só toca quando realmente está derrapando (ver engineUpdate)
 }
 function engineUpdate(speed, nitroOn, drifting, braking) {
-  audioInit();
-  const eng = AudioSys.els.engine, dr = AudioSys.els.drift;
-  // playbackRate sobe com a velocidade (0.65 parado → ~2.3 no top speed)
-  eng.playbackRate = Math.min(2.4, 0.65 + speed / 200 + (nitroOn ? 0.18 : 0));
-  eng.volume = save.sound && (racing || countdownOn) ? Math.min(0.85, 0.35 + speed / 600) : 0;
-  dr.volume = save.sound && (drifting || (braking && speed > 90)) ? 0.5 : 0;
-  if (nitroOn && !AudioSys.wasNitro) sfxNitro();
+  if (nitroOn && !AudioSys.wasNitro) sfxNitro(); // borda do nitro: checagem barata, sem throttle
   AudioSys.wasNitro = !!nitroOn;
+  if (!save.sound || !AudioSys.unlocked || !AudioSys.els.engine) return;
+  // Throttle: mexer em playbackRate/volume do <audio> a cada frame (60x/s)
+  // fazia o iPhone reamostrar o som sem parar e travava a corrida.
+  // Agora atualiza no máximo ~10x/s e só quando o valor muda de verdade.
+  const now = performance.now();
+  if (now - AudioSys.lastAudioAt < 100) return;
+  AudioSys.lastAudioAt = now;
+  const eng = AudioSys.els.engine, dr = AudioSys.els.drift;
+  // tom do motor sobe com a velocidade, em degraus de 0.04 e com teto menor
+  const rate = Math.round(Math.min(1.85, 0.65 + speed / 260 + (nitroOn ? 0.12 : 0)) / 0.04) * 0.04;
+  if (Math.abs(rate - AudioSys.lastRate) >= 0.039) { eng.playbackRate = rate; AudioSys.lastRate = rate; }
+  const engVol = (racing || countdownOn) ? Math.round(Math.min(0.8, 0.4 + speed / 750) / 0.05) * 0.05 : 0;
+  if (Math.abs(engVol - AudioSys.lastEngVol) >= 0.049) { eng.volume = engVol; AudioSys.lastEngVol = engVol; }
+  // drift: liga/desliga só nas transições (nada de decodificar mudo o tempo todo)
+  const wantDrift = !!(drifting || (braking && speed > 90));
+  if (wantDrift !== AudioSys.driftWanted) {
+    AudioSys.driftWanted = wantDrift;
+    if (wantDrift) { dr.volume = 0.45; AudioSys.lastDriftVol = 0.45; if (dr.paused) tryPlay(dr); }
+    else if (!dr.paused) dr.pause();
+  }
 }
 function engineStop() {
   AudioSys.wantEngine = false;
   AudioSys.wasNitro = false;
+  AudioSys.driftWanted = false;
+  AudioSys.lastRate = AudioSys.lastEngVol = AudioSys.lastDriftVol = -1;
   if (!AudioSys.els.engine) return;
-  AudioSys.els.engine.pause(); AudioSys.els.engine.volume = 0;
-  AudioSys.els.drift.pause(); AudioSys.els.drift.volume = 0;
+  if (!AudioSys.els.engine.paused) AudioSys.els.engine.pause();
+  if (!AudioSys.els.drift.paused) AudioSys.els.drift.pause();
 }
 // botão de som (menu + HUD): controla TODOS os elementos de áudio
 function refreshSoundBtns() { document.querySelectorAll('.soundBtn').forEach(b => b.textContent = save.sound ? '🔊' : '🔇'); refreshSoundHint(); }
@@ -679,7 +729,7 @@ document.querySelectorAll('.soundBtn').forEach(b => b.addEventListener('click', 
   audioInit();
   for (const el of allAudioEls()) el.muted = !save.sound;
   if (save.sound) { unlockAudio(); if (AudioSys.mode === 'menu') { tryPlay(AudioSys.els.menu); fadeMusic(0.55); } }
-  else { AudioSys.els.menu.pause(); AudioSys.els.engine.pause(); AudioSys.els.drift.pause(); }
+  else { clearInterval(musicFade); musicFade = null; AudioSys.els.menu.pause(); engineStop(); if (AudioSys.mode === 'race') AudioSys.wantEngine = true; }
 }));
 refreshSoundBtns(); refreshSoundHint();
 let fullscreenTried = false;
@@ -719,6 +769,7 @@ function startCountdown(sec) {
     passed: false,
   }));
   popups.length = 0; lastPlace = 1; coolShown = false; lastFireworkAt = 0;
+  perfScale = 1; frameEmaMs = 16; frameCount = 0;
   enterRaceMode();
   setMusicMode('race'); engineStart();
   countdownOn = true; countdownStartAt = performance.now(); countdownTotal = sec;
@@ -742,7 +793,9 @@ function fmtTime(ms) {
   return `${String(m).padStart(2, '0')}:${(s - m * 60).toFixed(2).padStart(5, '0')}`;
 }
 
-function spawnParticle(p) { if (particles.length < 420) particles.push(p); }
+const hudEls = { pos: $('hudPos'), dist: $('hudDist'), speed: $('hudSpeed'), time: $('hudTime'), nitroFill: $('nitroFill'), nitroBar: $('nitroBar'), ranking: $('ranking') };
+const hudCache = {}; let lastHudAt = 0;
+function spawnParticle(p) { if (particles.length < 220) particles.push(p); }
 function burstSparks(x, y, n) {
   for (let i = 0; i < n; i++) spawnParticle({
     type: 'spark', x, y,
@@ -752,7 +805,13 @@ function burstSparks(x, y, n) {
 }
 
 function loop(t) {
-  const dt = Math.min(0.05, (t - lastT) / 1000 || 0.016); lastT = t;
+  const rawMs = t - lastT;
+  const dt = Math.min(0.05, rawMs / 1000 || 0.016); lastT = t; // dt com teto: não espirala
+  frameCount++;
+  if (rawMs > 0 && rawMs < 250) frameEmaMs = frameEmaMs * 0.95 + rawMs * 0.05;
+  if (racing && frameCount % 90 === 0 && frameEmaMs > 24 && perfScale > 0.55) {
+    perfScale = Math.max(0.55, perfScale - 0.15); resize(); // fps caiu: reduz a resolução interna
+  }
   const car = CARS.find(c => c.id === save.car);
   const W = canvas.width, H = canvas.height;
   const usingNitro = racing && (keys[' '] || keys['shift'] || touch.nitro) && me.nitro > 0;
@@ -791,7 +850,7 @@ function loop(t) {
     const drifting = Math.abs(me.steerVel) > 1.15 && me.speed > 120;
     if (drifting && !wasDrifting) spawnPopup('DRIFT!', '#ff2e88');
     wasDrifting = drifting;
-    if ((drifting || (braking && me.speed > 90)) && Math.random() < 0.97) {
+    if ((drifting || (braking && me.speed > 90)) && Math.random() < 0.55) {
       for (const s of [-1, 1]) {
         spawnParticle({
           type: 'smoke', x: W / 2 + s * carW * 0.40, y: carY - H * 0.015,
@@ -808,13 +867,13 @@ function loop(t) {
     const placeNow = myPlace();
     if (placeNow < lastPlace && raceElapsed > 2500) spawnPopup(placeNow === 1 ? 'LÍDER! 👑' : 'ULTRAPASSOU!', '#76ff03');
     lastPlace = placeNow;
-    if (Math.abs(me.lane) > 1.28 && me.speed > 80 && Math.random() < 0.7) { // acostamento: poeira
+    if (Math.abs(me.lane) > 1.28 && me.speed > 80 && Math.random() < 0.4) { // acostamento: poeira
       spawnParticle({ type: 'dust', x: W / 2 + (Math.random() * 2 - 1) * carW * 0.42, y: carY,
         vx: (Math.random() * 2 - 1) * 60, vy: -30 - Math.random() * 60,
         life: 0.5 + Math.random() * 0.4, t: 0, size: 8 + Math.random() * 14 });
     }
     engineUpdate(me.speed, usingNitro, drifting, braking);
-    if (usingNitro) {
+    if (usingNitro && (frameCount & 1) === 0) { // chamas em frames alternados: metade das partículas
       for (const s of [-1, 1]) for (const o of [0.20, 0.275]) spawnParticle({
         type: 'flame', x: W / 2 + s * carW * o, y: carY - H * 0.055,
         vx: (Math.random() * 2 - 1) * 22, vy: 320 + Math.random() * 260,
@@ -852,18 +911,25 @@ function loop(t) {
     if (p.type === 'smoke' || p.type === 'dust') { p.size += 46 * dt; p.vy -= 26 * dt; }
   }
   draw(usingNitro);
-  // HUD
-  $('hudPos').innerHTML = `${myPlace()}<small>/${rivals.size + 1}</small>`;
-  const pct = clamp(me.progress / raceLength * 100, 0, 100);
-  $('hudDist').innerHTML = `<b>${pct.toFixed(0)}%</b> · ${Math.min(raceLength, Math.floor(me.progress))} / ${raceLength} m`;
-  $('hudSpeed').innerHTML = `${Math.round(me.speed)}<small>KM/H</small>`;
-  $('hudTime').textContent = fmtTime(raceElapsed);
-  $('nitroFill').style.width = me.nitro + '%';
-  $('nitroBar').classList.toggle('full', me.nitro > 92);
-  const rows = [{ name: save.name || 'Você', progress: me.progress, me: true }, ...[...rivals.values()].map(r => ({ name: r.name, progress: r.progress }))]
-    .sort((a, b) => b.progress - a.progress)
-    .map((r, i) => `<div class="${r.me ? 'meRow' : ''}">${i + 1}º ${esc(r.name)}${r.me ? ' ⭐' : ''} · ${Math.floor(r.progress)}m</div>`).join('');
-  $('ranking').innerHTML = rows;
+  // HUD a ~10x/s (reconstruir innerHTML a cada frame forçava layout no celular)
+  if (t - lastHudAt >= 100) {
+    lastHudAt = t;
+    const posHtml = `${myPlace()}<small>/${rivals.size + 1}</small>`;
+    if (hudCache.pos !== posHtml) { hudEls.pos.innerHTML = posHtml; hudCache.pos = posHtml; }
+    const pct = clamp(me.progress / raceLength * 100, 0, 100);
+    const distHtml = `<b>${pct.toFixed(0)}%</b> · ${Math.min(raceLength, Math.floor(me.progress))} / ${raceLength} m`;
+    if (hudCache.dist !== distHtml) { hudEls.dist.innerHTML = distHtml; hudCache.dist = distHtml; }
+    const spdHtml = `${Math.round(me.speed)}<small>KM/H</small>`;
+    if (hudCache.spd !== spdHtml) { hudEls.speed.innerHTML = spdHtml; hudCache.spd = spdHtml; }
+    const timeTxt = fmtTime(raceElapsed);
+    if (hudCache.time !== timeTxt) { hudEls.time.textContent = timeTxt; hudCache.time = timeTxt; }
+    hudEls.nitroFill.style.width = me.nitro + '%';
+    hudEls.nitroBar.classList.toggle('full', me.nitro > 92);
+    const rows = [{ name: save.name || 'Você', progress: me.progress, me: true }, ...[...rivals.values()].map(r => ({ name: r.name, progress: r.progress }))]
+      .sort((a, b) => b.progress - a.progress)
+      .map((r, i) => `<div class="${r.me ? 'meRow' : ''}">${i + 1}º ${esc(r.name)}${r.me ? ' ⭐' : ''} · ${Math.floor(r.progress)}m</div>`).join('');
+    if (hudCache.rows !== rows) { hudEls.ranking.innerHTML = rows; hudCache.rows = rows; }
+  }
   if (racing || countdownOn) requestAnimationFrame(loop);
 }
 
@@ -1007,9 +1073,8 @@ function drawSkyline(W, horizon, curve) {
   let bx = W * 0.55 - ((me.progress * 0.8) % cyc);
   if (bx < -W * 0.7) bx += cyc;
   const bw2 = W * 0.62, by = horizon + 3;
-  let grad = ctx.createLinearGradient(0, by - 4, 0, by + horizon * 0.16);
-  grad.addColorStop(0, 'rgba(255,170,110,.75)'); grad.addColorStop(1, 'rgba(70,70,140,.55)');
-  ctx.fillStyle = grad; ctx.fillRect(bx - bw2 * 0.1, by, bw2 * 1.2, horizon * 0.14);
+  ctx.fillStyle = cachedGrad(`river|${Math.round(horizon)}`, () => { const g2 = ctx.createLinearGradient(0, by - 4, 0, by + horizon * 0.16);
+    g2.addColorStop(0, 'rgba(255,170,110,.75)'); g2.addColorStop(1, 'rgba(70,70,140,.55)'); return g2; }); ctx.fillRect(bx - bw2 * 0.1, by, bw2 * 1.2, horizon * 0.14);
   ctx.fillStyle = 'rgba(44,36,68,.95)';
   ctx.fillRect(bx, by - horizon * 0.075, bw2, horizon * 0.045); // tabuleiro
   for (let a = 0; a < 3; a++) { // arcos
@@ -1027,9 +1092,7 @@ function drawSkyline(W, horizon, curve) {
     const sx = W * (0.18 + i * 0.32) - curve * 0.2;
     const ang = -Math.PI / 2 + Math.sin(now * (0.35 + i * 0.13) + i * 2.1) * 0.55;
     const len = horizon * 1.25, spread = 0.055;
-    grad = ctx.createLinearGradient(sx, horizon, sx + Math.cos(ang) * len, horizon + Math.sin(ang) * len);
-    grad.addColorStop(0, 'rgba(190,225,255,.20)'); grad.addColorStop(1, 'rgba(190,225,255,0)');
-    ctx.fillStyle = grad;
+    ctx.fillStyle = 'rgba(190,225,255,.10)'; // feixe translúcido, sem gradiente por frame
     ctx.beginPath(); ctx.moveTo(sx, horizon);
     ctx.lineTo(sx + Math.cos(ang - spread) * len, horizon + Math.sin(ang - spread) * len);
     ctx.lineTo(sx + Math.cos(ang + spread) * len, horizon + Math.sin(ang + spread) * len);
@@ -1043,8 +1106,8 @@ const FIREWORK_COLORS = ['#ffd54a', '#ff2e88', '#00e5ff', '#76ff03', '#e040fb', 
 function spawnFirework(W, H) {
   const x = W * (0.14 + Math.random() * 0.72), y = H * (0.07 + Math.random() * 0.20);
   const color = FIREWORK_COLORS[Math.floor(Math.random() * FIREWORK_COLORS.length)];
-  for (let i = 0; i < 34; i++) {
-    const ang = i / 34 * Math.PI * 2 + Math.random() * 0.12;
+  for (let i = 0; i < 24; i++) {
+    const ang = i / 24 * Math.PI * 2 + Math.random() * 0.12;
     const sp = (0.55 + Math.random() * 0.5) * H * 0.30;
     spawnParticle({ type: 'firework', x, y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp,
       life: 0.9 + Math.random() * 0.7, t: 0, size: 2 + Math.random() * 2.4, color });
@@ -1077,10 +1140,7 @@ function drawSideObject(type, x, y, s, seed) {
     ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - 74 * s); ctx.stroke();
     const dir = x < canvas.width / 2 ? 1 : -1;
     ctx.beginPath(); ctx.moveTo(x, y - 74 * s); ctx.quadraticCurveTo(x + dir * 16 * s, y - 80 * s, x + dir * 24 * s, y - 74 * s); ctx.stroke();
-    const glow = ctx.createRadialGradient(x + dir * 25 * s, y - 72 * s, 1, x + dir * 25 * s, y - 72 * s, 30 * s);
-    glow.addColorStop(0, 'rgba(255,214,140,.75)'); glow.addColorStop(1, 'rgba(255,214,140,0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath(); ctx.arc(x + dir * 25 * s, y - 72 * s, 30 * s, 0, 7); ctx.fill();
+    ctx.drawImage(glowSprite, x + dir * 25 * s - 30 * s, y - 102 * s, 60 * s, 60 * s); // brilho pré-renderizado
     ctx.fillStyle = '#fff3cf';
     ctx.beginPath(); ctx.ellipse(x + dir * 25 * s, y - 72 * s, 6 * s, 3.4 * s, 0, 0, 7); ctx.fill();
   } else if (type === 2) { // placa
@@ -1183,12 +1243,15 @@ function draw(usingNitro) {
   }
 
   // ----- céu de pôr do sol -----
-  let grad = ctx.createLinearGradient(0, 0, 0, horizon * 1.25);
-  if (costa) { grad.addColorStop(0, '#29b6f6'); grad.addColorStop(0.55, '#81d4fa'); grad.addColorStop(1, '#e1f5fe'); }
-  else {
-    grad.addColorStop(0, '#2b3a7a'); grad.addColorStop(0.38, '#7a4a8f');
-    grad.addColorStop(0.68, '#e56a7a'); grad.addColorStop(0.88, '#ff9d5c'); grad.addColorStop(1, '#ffd98a');
-  }
+  let grad = cachedGrad(`sky|${costa}|${H}`, () => {
+    const g2 = ctx.createLinearGradient(0, 0, 0, horizon * 1.25);
+    if (costa) { g2.addColorStop(0, '#29b6f6'); g2.addColorStop(0.55, '#81d4fa'); g2.addColorStop(1, '#e1f5fe'); }
+    else {
+      g2.addColorStop(0, '#2b3a7a'); g2.addColorStop(0.38, '#7a4a8f');
+      g2.addColorStop(0.68, '#e56a7a'); g2.addColorStop(0.88, '#ff9d5c'); g2.addColorStop(1, '#ffd98a');
+    }
+    return g2;
+  });
   ctx.fillStyle = grad; ctx.fillRect(-12, -12, W + 24, horizon + 14);
   // sol com glow
   const sunX = W * 0.72 - curve * 0.25, sunY = costa ? horizon * 0.30 : horizon * 0.82;
@@ -1209,8 +1272,8 @@ function draw(usingNitro) {
   ctx.globalAlpha = 1;
   if (costa) {
     // mar azul com brilho + montanhas verdes ao fundo
-    grad = ctx.createLinearGradient(0, horizon * 0.86, 0, horizon);
-    grad.addColorStop(0, '#4fc3f7'); grad.addColorStop(1, '#0288d1');
+    grad = cachedGrad(`sea|${H}`, () => { const g2 = ctx.createLinearGradient(0, horizon * 0.86, 0, horizon);
+      g2.addColorStop(0, '#4fc3f7'); g2.addColorStop(1, '#0288d1'); return g2; });
     ctx.fillStyle = grad; ctx.fillRect(-12, horizon * 0.86, W + 24, horizon * 0.14 + 2);
     ctx.fillStyle = 'rgba(255,255,255,.5)';
     for (let i = 0; i < 14; i++) ctx.fillRect(hash(i * 7 + Math.floor(me.progress / 60)) * W, horizon * (0.88 + hash(i * 3) * 0.10), W * 0.03, 2);
@@ -1222,9 +1285,12 @@ function draw(usingNitro) {
     }
   } else drawSkyline(W, horizon, curve);
   // chão: praça ao entardecer (cidade) ou areia/grama (costa)
-  grad = ctx.createLinearGradient(0, horizon, 0, H);
-  if (costa) { grad.addColorStop(0, '#ffe0b2'); grad.addColorStop(0.35, '#a5d6a7'); grad.addColorStop(1, '#558b2f'); }
-  else { grad.addColorStop(0, '#8a6a72'); grad.addColorStop(0.35, '#6b5266'); grad.addColorStop(1, '#3d3249'); }
+  grad = cachedGrad(`ground|${costa}|${H}`, () => {
+    const g2 = ctx.createLinearGradient(0, horizon, 0, H);
+    if (costa) { g2.addColorStop(0, '#ffe0b2'); g2.addColorStop(0.35, '#a5d6a7'); g2.addColorStop(1, '#558b2f'); }
+    else { g2.addColorStop(0, '#8a6a72'); g2.addColorStop(0.35, '#6b5266'); g2.addColorStop(1, '#3d3249'); }
+    return g2;
+  });
   ctx.fillStyle = grad; ctx.fillRect(-12, horizon, W + 24, H - horizon + 12);
   // faixas do campo em movimento (sensação de velocidade)
   for (let i = 0; i < 12; i++) {
@@ -1286,9 +1352,12 @@ function draw(usingNitro) {
   // brilho/reflexo sobre o asfalto
   {
     const top = geom(0), bot = geom(1);
-    grad = ctx.createLinearGradient(0, horizon, 0, H);
-    if (costa) { grad.addColorStop(0, 'rgba(255,255,255,.20)'); grad.addColorStop(1, 'rgba(20,40,60,.08)'); }
-    else { grad.addColorStop(0, 'rgba(255,170,120,.34)'); grad.addColorStop(0.4, 'rgba(255,150,170,.10)'); grad.addColorStop(1, 'rgba(10,8,30,.20)'); }
+    grad = cachedGrad(`shine|${costa}|${H}`, () => {
+      const g2 = ctx.createLinearGradient(0, horizon, 0, H);
+      if (costa) { g2.addColorStop(0, 'rgba(255,255,255,.20)'); g2.addColorStop(1, 'rgba(20,40,60,.08)'); }
+      else { g2.addColorStop(0, 'rgba(255,170,120,.34)'); g2.addColorStop(0.4, 'rgba(255,150,170,.10)'); g2.addColorStop(1, 'rgba(10,8,30,.20)'); }
+      return g2;
+    });
     ctx.fillStyle = grad; ctx.beginPath();
     ctx.moveTo(top.cx - top.half, horizon); ctx.lineTo(top.cx + top.half, horizon);
     ctx.lineTo(bot.cx + bot.half, H); ctx.lineTo(bot.cx - bot.half, H);
@@ -1297,7 +1366,7 @@ function draw(usingNitro) {
 
   // reflexos tremulantes das luzes no asfalto molhado
   ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 14; i++) {
     const dist = ((i * 37 + Math.floor(me.progress / 37) * 37) - me.progress + 370) % 340;
     const seg = Math.floor((me.progress + dist) / 37);
     const side = i % 2 ? 1 : -1;
@@ -1305,11 +1374,7 @@ function draw(usingNitro) {
     if (pr.p < 0.02) continue;
     const len = pr.p * H * 0.16, wid = Math.max(1.2, pr.p * W * 0.012);
     const cols = ['255,190,110', '255,46,136', '0,229,255', '255,213,74'];
-    const rg = ctx.createLinearGradient(0, pr.y - len, 0, pr.y + len * 0.4);
-    rg.addColorStop(0, `rgba(${cols[seg % 4]},0)`);
-    rg.addColorStop(0.75, `rgba(${cols[seg % 4]},${0.20 * pr.p})`);
-    rg.addColorStop(1, `rgba(${cols[seg % 4]},0)`);
-    ctx.fillStyle = rg;
+    ctx.fillStyle = `rgba(${cols[seg % 4]},${0.13 * pr.p})`; // sem gradiente por reflexo (caro no iPhone)
     ctx.fillRect(pr.x - wid / 2 + Math.sin(performance.now() / 90 + i) * wid * 0.4, pr.y - len, wid, len * 1.4);
   }
   ctx.restore();
@@ -1431,8 +1496,9 @@ function draw(usingNitro) {
         const pr = project(105 + i * 55, -dir * 1.30);
         const s2 = Math.max(4, pr.p * H * 0.085);
         const pulse = 0.65 + 0.35 * Math.sin(performance.now() / 160 - i * 1.2);
-        ctx.save();
-        ctx.shadowColor = '#39ff6a'; ctx.shadowBlur = 16 * pulse;
+        ctx.save(); // brilho sem shadowBlur (caríssimo no canvas do iPhone): halo translúcido atrás
+        ctx.fillStyle = `rgba(57,255,106,${0.28 * pulse})`;
+        ctx.beginPath(); ctx.ellipse(pr.x, pr.y - pr.p * H * 0.10, s2 * 1.5, s2 * 0.85, 0, 0, 7); ctx.fill();
         ctx.fillStyle = `rgba(57,255,106,${0.92 * pulse})`;
         for (let cix = 0; cix < 3; cix++) {
           const cxp = pr.x + dir * (cix - 1) * s2 * 0.62, cyp = pr.y - pr.p * H * 0.10;
@@ -1466,13 +1532,9 @@ function draw(usingNitro) {
     }
     const k = 1 - p.t / p.life;
     if (p.type === 'flame') {
-      const grad2 = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, p.size);
-      grad2.addColorStop(0, `rgba(255,255,255,${0.95 * k})`);
-      grad2.addColorStop(0.35, `rgba(0,229,255,${0.85 * k})`);
-      grad2.addColorStop(0.75, `rgba(255,46,136,${0.55 * k})`);
-      grad2.addColorStop(1, 'rgba(255,46,136,0)');
-      ctx.fillStyle = grad2;
-      ctx.beginPath(); ctx.ellipse(p.x, p.y + p.size * 0.7, p.size * 0.55, p.size * 1.5, 0, 0, 7); ctx.fill();
+      ctx.globalAlpha = k;
+      ctx.drawImage(flameSprite, p.x - p.size * 0.55, p.y - p.size * 0.8, p.size * 1.1, p.size * 3);
+      ctx.globalAlpha = 1;
     } else {
       ctx.fillStyle = p.type === 'smoke' ? `rgba(235,238,242,${0.34 * k})` : `rgba(196,164,110,${0.36 * k})`;
       ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, 7); ctx.fill();
@@ -1486,16 +1548,14 @@ function draw(usingNitro) {
     ctx.translate(W / 2, H * 1.005); ctx.scale(1, -0.42); ctx.translate(-W / 2, -H * 1.005);
     drawCarSprite(W / 2, H * 0.975, rw, save.color, Math.max(0, CARS.findIndex(c => c.id === save.car)) % 4, me.tilt, null);
     ctx.restore();
-    const hg = ctx.createRadialGradient(W / 2, H * 0.86, 4, W / 2, H * 0.86, W * 0.20);
-    hg.addColorStop(0, 'rgba(255,240,200,.30)'); hg.addColorStop(1, 'rgba(255,240,200,0)');
-    ctx.fillStyle = hg;
+    ctx.fillStyle = cachedGrad(`head|${W}|${H}`, () => { const g2 = ctx.createRadialGradient(W / 2, H * 0.86, 4, W / 2, H * 0.86, W * 0.20);
+      g2.addColorStop(0, 'rgba(255,240,200,.30)'); g2.addColorStop(1, 'rgba(255,240,200,0)'); return g2; });
     ctx.beginPath(); ctx.ellipse(W / 2, H * 0.86, W * 0.20, H * 0.085, 0, 0, 7); ctx.fill();
     // rastros das lanternas no chão molhado
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
     for (const s2 of [-1, 1]) {
-      const tg = ctx.createLinearGradient(0, H * 0.94, 0, H * 1.02);
-      tg.addColorStop(0, 'rgba(255,30,60,.45)'); tg.addColorStop(1, 'rgba(255,30,60,0)');
-      ctx.fillStyle = tg;
+      ctx.fillStyle = cachedGrad(`tail|${H}`, () => { const g2 = ctx.createLinearGradient(0, H * 0.94, 0, H * 1.02);
+        g2.addColorStop(0, 'rgba(255,30,60,.45)'); g2.addColorStop(1, 'rgba(255,30,60,0)'); return g2; });
       ctx.fillRect(W / 2 + s2 * rw * 0.26 - rw * 0.035, H * 0.94, rw * 0.07, H * 0.08);
     }
     ctx.restore();
@@ -1529,14 +1589,17 @@ function draw(usingNitro) {
       ctx.lineTo(x0 + Math.cos(ang) * len * 1.7, y0 + Math.sin(ang) * len); ctx.stroke();
     }
   }
-  grad = ctx.createRadialGradient(W / 2, H * 0.52, H * 0.42, W / 2, H * 0.52, H * 0.95);
-  grad.addColorStop(0, 'rgba(0,0,0,0)');
-  grad.addColorStop(1, `rgba(8,10,26,${0.22 + fovKick * 0.16})`);
+  grad = cachedGrad(`vig|${W}|${H}|${Math.round(fovKick * 5)}`, () => {
+    const g2 = ctx.createRadialGradient(W / 2, H * 0.52, H * 0.42, W / 2, H * 0.52, H * 0.95);
+    g2.addColorStop(0, 'rgba(0,0,0,0)');
+    g2.addColorStop(1, `rgba(8,10,26,${0.22 + Math.round(fovKick * 5) / 5 * 0.16})`);
+    return g2;
+  });
   ctx.fillStyle = grad; ctx.fillRect(-12, -12, W + 24, H + 24);
   if (usingNitro) { // franjas neon nas bordas
-    grad = ctx.createLinearGradient(0, 0, W, 0);
-    grad.addColorStop(0, 'rgba(0,229,255,.20)'); grad.addColorStop(0.12, 'rgba(0,229,255,0)');
-    grad.addColorStop(0.88, 'rgba(255,46,136,0)'); grad.addColorStop(1, 'rgba(255,46,136,.20)');
+    grad = cachedGrad(`fringe|${W}`, () => { const g2 = ctx.createLinearGradient(0, 0, W, 0);
+      g2.addColorStop(0, 'rgba(0,229,255,.20)'); g2.addColorStop(0.12, 'rgba(0,229,255,0)');
+      g2.addColorStop(0.88, 'rgba(255,46,136,0)'); g2.addColorStop(1, 'rgba(255,46,136,.20)'); return g2; });
     ctx.fillStyle = grad; ctx.fillRect(-12, -12, W + 24, H + 24);
   }
   // fogos de artifício
