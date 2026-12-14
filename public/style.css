@@ -33,20 +33,53 @@ button.ghost{background:transparent;width:100%;margin-top:8px}
 #chatLog .sys{color:#8ab;font-style:italic}
 #chatLog .dm{color:#ffd54a}
 #gameWrap{flex:1;min-width:300px;position:relative}
-#game{width:100%;aspect-ratio:16/9;background:#05050f;border-radius:14px;border:1px solid #2a2a55;display:block}
-#hud{position:absolute;inset:0;pointer-events:none}
-#hudPos{position:absolute;top:10px;left:14px;font-size:30px;font-weight:800;text-shadow:0 2px 8px #000}
-#hudDist{position:absolute;top:48px;left:14px;font-size:14px;color:#cde;text-shadow:0 1px 4px #000}
-#hudSpeed{position:absolute;bottom:14px;right:16px;font-size:34px;font-weight:800;text-shadow:0 2px 8px #000}
-#nitroBar{position:absolute;bottom:16px;left:16px;width:150px;height:12px;background:#222a;border:1px solid #00e5ff;border-radius:6px;overflow:hidden}
-#nitroFill{height:100%;width:50%;background:linear-gradient(90deg,#00e5ff,#ff2e88)}
-#countdown{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:110px;font-weight:900;text-shadow:0 0 30px #ff2e88}
-#ranking{position:absolute;top:10px;right:14px;background:#0009;border-radius:10px;padding:8px 12px;font-size:13px;line-height:1.6}
-#touch{position:absolute;left:0;right:0;bottom:56px;display:flex;justify-content:space-between;padding:0 14px}
-#touch button{width:74px;height:64px;font-size:20px;background:#ffffff22;border:1px solid #ffffff55;border-radius:14px;color:#fff;touch-action:none}
-#touch .tright button{width:86px;font-size:14px;font-weight:700}
-#btnNitro{background:#ff2e8855!important}
-#results{position:absolute;inset:0;background:#000c;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;border-radius:14px;font-size:18px}
+#game{width:100%;aspect-ratio:16/9;background:#87c5ea;border-radius:14px;border:1px solid #2a2a55;display:block}
+
+/* ===== modo corrida: tela cheia horizontal, canvas 100% sem margens ===== */
+body.racing{overflow:hidden;background:#000}
+body.racing header,body.racing #panel{display:none}
+body.racing main{padding:0;gap:0}
+body.racing #gameWrap{position:fixed;inset:0;width:100dvw;height:100dvh;min-width:0;z-index:50;background:#000}
+body.racing #game{width:100%;height:100%;aspect-ratio:auto;border:none;border-radius:0}
+#gameWrap:fullscreen{width:100%;height:100%;background:#000}
+#gameWrap:fullscreen #game{width:100%;height:100%;aspect-ratio:auto;border:none;border-radius:0}
+
+/* ===== HUD estilo arcade ===== */
+#hud{position:absolute;inset:0;pointer-events:none;font-style:italic}
+#hudLeft{position:absolute;top:calc(10px + env(safe-area-inset-top));left:calc(14px + env(safe-area-inset-left))}
+#hudPos{font-size:clamp(34px,7.5vh,58px);font-weight:900;line-height:.95;color:#fff;text-shadow:0 2px 0 #123,0 4px 14px rgba(0,0,0,.55);letter-spacing:-1px}
+#hudPos small{font-size:.48em;color:#cfe8ff;font-weight:800}
+#hudDist{margin-top:2px;font-size:clamp(12px,2.4vh,17px);font-weight:700;color:#eaf6ff;text-shadow:0 1px 5px rgba(0,0,0,.7)}
+#hudDist b{color:#ffd54a}
+#ranking{margin-top:8px;background:rgba(8,14,28,.42);backdrop-filter:blur(3px);border-left:3px solid #00e5ff;border-radius:0 8px 8px 0;padding:6px 10px 6px 8px;font-size:clamp(11px,2.1vh,14px);line-height:1.55;color:#e8f4ff;text-shadow:0 1px 3px #000;max-width:44vw}
+#ranking .meRow{color:#ffd54a;font-weight:800}
+#hudRight{position:absolute;top:calc(10px + env(safe-area-inset-top));right:calc(14px + env(safe-area-inset-right));text-align:right}
+#hudSpeed{font-size:clamp(36px,8vh,62px);font-weight:900;line-height:.95;color:#fff;text-shadow:0 2px 0 #123,0 4px 14px rgba(0,0,0,.55);letter-spacing:-1px}
+#hudSpeed small{display:block;font-size:clamp(10px,2vh,14px);letter-spacing:3px;color:#cfe8ff;font-weight:800}
+#hudTime{margin-top:4px;display:inline-block;background:rgba(8,14,28,.55);border-radius:6px;padding:3px 9px;font-size:clamp(13px,2.6vh,19px);font-weight:800;color:#fff;font-variant-numeric:tabular-nums}
+#fsBtn{pointer-events:auto;margin-top:8px;width:40px;height:36px;font-size:18px;background:rgba(8,14,28,.5);border:1px solid rgba(255,255,255,.45);border-radius:9px;color:#fff}
+#nitroBar{position:absolute;top:calc(12px + env(safe-area-inset-top));left:50%;transform:translateX(-50%) skewX(-14deg);width:min(38vw,380px);display:flex;align-items:center;gap:8px}
+#nitroBar span{font-size:clamp(9px,1.8vh,12px);font-weight:900;letter-spacing:2px;color:#fff;text-shadow:0 1px 4px #000}
+#nitroTrack{flex:1;height:clamp(9px,1.9vh,14px);background:rgba(8,14,28,.55);border:1.5px solid rgba(255,255,255,.75);border-radius:4px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+#nitroFill{height:100%;width:50%;background:repeating-linear-gradient(115deg,#00e5ff 0 14px,#35f0ff 14px 20px,#ff2e88 20px 34px);transition:width .12s linear}
+#nitroBar.full #nitroTrack{border-color:#ffd54a;box-shadow:0 0 16px #ffd54a}
+#countdown{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:clamp(80px,26vh,190px);font-weight:900;color:#fff;text-shadow:0 0 34px #ff2e88,0 6px 0 rgba(0,0,0,.35)}
+
+/* ===== controles de toque grandes e translúcidos ===== */
+#touch{position:absolute;left:0;right:0;bottom:calc(14px + env(safe-area-inset-bottom));display:flex;justify-content:space-between;align-items:flex-end;padding:0 calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left));pointer-events:none}
+#touch .tleft,#touch .tright{display:flex;gap:14px;align-items:flex-end}
+#touch button{pointer-events:auto;width:clamp(72px,17vh,104px);height:clamp(72px,17vh,104px);font-size:clamp(26px,6vh,38px);font-weight:900;background:rgba(10,18,36,.34);border:2px solid rgba(255,255,255,.55);border-radius:50%;color:#fff;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;backdrop-filter:blur(2px)}
+#touch button.on{background:rgba(255,255,255,.45);transform:scale(.94)}
+#touch .tright button{font-size:clamp(13px,2.8vh,18px);letter-spacing:.5px}
+#btnBrake{border-color:rgba(255,90,90,.8)!important}
+#btnNitro{background:rgba(255,46,136,.42)!important;border-color:rgba(255,160,205,.9)!important;width:clamp(88px,21vh,126px)!important;height:clamp(88px,21vh,126px)!important}
+#btnNitro.on{background:rgba(255,46,136,.75)!important}
+
+#results{position:absolute;inset:0;background:rgba(4,8,20,.78);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;border-radius:14px;font-size:18px;z-index:60}
 #results h2{color:#ffd54a}
-#rotate{display:none;background:#ff7a00;color:#000;text-align:center;padding:8px;font-weight:700;font-size:14px}
-@media (orientation:portrait) and (max-width:700px){#rotate{display:block}#panel{width:100%}}
+
+/* ===== aviso girar (só durante a corrida, aparelho em pé) ===== */
+#rotate{display:none;position:absolute;inset:0;z-index:70;background:rgba(5,8,20,.72);color:#fff;text-align:center;align-items:center;justify-content:center;font-size:19px;line-height:1.5;padding:24px}
+#rotate b{font-size:26px}
+@media (orientation:portrait){body.racing #rotate{display:flex}}
+@media (orientation:portrait) and (max-width:700px){#panel{width:100%}}

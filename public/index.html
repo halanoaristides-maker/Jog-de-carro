@@ -16,7 +16,6 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="rotate">🔄 Gire o celular para a horizontal para correr melhor</div>
 
 <header>
   <h1>🏎️ ASFALTO <span>NEON</span> <small>multiplayer</small></h1>
@@ -74,17 +73,24 @@
   <section id="gameWrap">
     <canvas id="game"></canvas>
     <div id="hud" class="hidden">
-      <div id="hudPos">1º/1</div>
-      <div id="hudDist">0 m</div>
-      <div id="hudSpeed">0 km/h</div>
-      <div id="nitroBar"><div id="nitroFill"></div></div>
+      <div id="hudLeft">
+        <div id="hudPos">1<small>/1</small></div>
+        <div id="hudDist"><b>0%</b> · 0 m</div>
+        <div id="ranking"></div>
+      </div>
+      <div id="nitroBar"><span>NITRO</span><div id="nitroTrack"><div id="nitroFill"></div></div></div>
+      <div id="hudRight">
+        <div id="hudSpeed">0<small>KM/H</small></div>
+        <div id="hudTime">00:00.00</div>
+        <button id="fsBtn" title="Tela cheia">⛶</button>
+      </div>
       <div id="countdown" class="hidden">3</div>
-      <div id="ranking"></div>
     </div>
     <div id="touch" class="hidden">
-      <div class="tleft"><button id="btnLeft">◀</button><button id="btnRight">▶</button></div>
+      <div class="tleft"><button id="btnLeft" aria-label="Esquerda">◀</button><button id="btnRight" aria-label="Direita">▶</button></div>
       <div class="tright"><button id="btnBrake">FREIO</button><button id="btnNitro">NITRO 🔥</button></div>
     </div>
+    <div id="rotate"><div>🔄<br><b>Gire o celular</b><br>pra correr na horizontal, em tela cheia</div></div>
     <div id="results" class="hidden"></div>
   </section>
 </main>
