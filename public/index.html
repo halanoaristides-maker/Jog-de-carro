@@ -29,6 +29,7 @@
       <button class="tab" data-tab="amigos">👥 Amigos</button>
       <button class="tab" data-tab="carros">🚗 Carros</button>
       <button class="tab" data-tab="mapa">🗺️ Mapa</button>
+      <button class="tab" data-tab="loja">🛒 Loja</button>
       <button class="tab" data-tab="creditos">ℹ️ Créditos</button>
     </nav>
     <div class="tabPage active" id="page-jogar">
@@ -93,6 +94,15 @@
         <p id="mapHint" class="hint" style="display:block"></p>
       </div>
     </div>
+    <div class="tabPage" id="page-loja">
+      <div class="card" id="shopCard">
+        <h2>🛒 Loja de moedas</h2>
+        <p class="shopBalance">Seu saldo: 🪙 <b id="shopCoins">0</b> moedas</p>
+        <div id="packs"></div>
+        <p id="shopMsg" class="shopMsg hidden"></p>
+        <p class="hint" style="display:block">As moedas compradas servem pra comprar os carros da aba 🚗 Carros. Pagamento via Pix ou cartão pelo Mercado Pago — <b>em breve</b>: a loja abre assim que a conta de pagamentos do Halano estiver conectada. Nenhum dado de cartão é pedido dentro do jogo.</p>
+      </div>
+    </div>
     <div class="tabPage" id="page-creditos">
       <div class="card" id="creditsCard">
         <div class="creditsArt">🏎️🌆</div>
@@ -100,7 +110,7 @@
         <p class="creditsBy">Criado por <b>Halano</b></p>
         <p>Desenvolvido em parceria com <b>Muse</b>, assistente pessoal do Halano — código, arte e sons gerados por programação, sem copiar nenhum jogo comercial.</p>
         <p>Multiplayer em tempo real, salas com código, chat em grupo e individual, garagem, moedas e mapas.</p>
-        <p class="creditsVer">Versão 2.0 · Obrigado por jogar! 🏁</p>
+        <p class="creditsVer">Versão 2.1 · Obrigado por jogar! 🏁</p>
       </div>
     </div>
   </section>

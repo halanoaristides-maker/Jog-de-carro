@@ -3,7 +3,7 @@
 // versão nova; o cache só entra se estiver offline). Assim ninguém fica preso
 // numa versão velha depois de uma atualização no servidor.
 // WebSocket não passa por service worker, então o multiplayer não é afetado.
-const CACHE = 'asfalto-neon-v1';
+const CACHE = 'asfalto-neon-v2';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -13,6 +13,17 @@ const APP_SHELL = [
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/apple-touch-icon.png',
+  '/audio/menu.mp3',
+  '/audio/engine.mp3',
+  '/audio/drift.mp3',
+  '/audio/click.mp3',
+  '/audio/coin.mp3',
+  '/audio/beep.mp3',
+  '/audio/beep-final.mp3',
+  '/audio/nitro.mp3',
+  '/audio/whoosh.mp3',
+  '/audio/crash.mp3',
+  '/audio/fanfare.mp3',
 ];
 
 self.addEventListener('install', (event) => {
@@ -38,7 +49,7 @@ self.addEventListener('fetch', (event) => {
     fetch(request)
       .then((response) => {
         // Atualiza o cache com a versão fresca dos arquivos do app shell.
-        if (response.ok && APP_SHELL.includes(new URL(request.url).pathname)) {
+        if (response.status === 200 && APP_SHELL.includes(new URL(request.url).pathname)) {
           const copy = response.clone();
           caches.open(CACHE).then((cache) => cache.put(request, copy));
         }

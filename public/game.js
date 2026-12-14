@@ -27,7 +27,11 @@ save.sound = save.sound !== false; // som ligado por padrão, preferência salva
 save.map = MAPS.some(m => m.id === save.map) ? save.map : 'cidade';
 let currentMap = save.map; // mapa da partida (o do dono da sala vale pra todos)
 let spritesReady = false; // vira true quando os sprites de carro são definidos
-function persist() { localStorage.setItem('asfaltoNeon', JSON.stringify(save)); $('coins').textContent = save.coins.toLocaleString('pt-BR'); }
+function persist() {
+  localStorage.setItem('asfaltoNeon', JSON.stringify(save));
+  $('coins').textContent = save.coins.toLocaleString('pt-BR');
+  const sc = $('shopCoins'); if (sc) sc.textContent = save.coins.toLocaleString('pt-BR');
+}
 $('name').value = save.name;
 
 // ---------- garagem ----------
@@ -79,6 +83,7 @@ function showTab(name) {
   document.querySelectorAll('#tabs .tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
   document.querySelectorAll('.tabPage').forEach(pg => pg.classList.toggle('active', pg.id === 'page-' + name));
   if (name === 'carros') fillCarIcons();
+  if (name === 'loja') renderShop();
 }
 document.querySelectorAll('#tabs .tab').forEach(t => t.addEventListener('click', () => showTab(t.dataset.tab)));
 
@@ -101,6 +106,44 @@ function renderMaps() {
   });
 }
 renderMaps();
+
+// ---------- loja de moedas (frente pronta; pagamento ainda NÃO ativado) ----------
+const COIN_PACKS = [
+  { id: 'pack-1000',  coins: 1000,  priceBRL: 4.99,  tag: '' },
+  { id: 'pack-5500',  coins: 5500,  priceBRL: 19.99, tag: '⭐ Popular' },
+  { id: 'pack-15000', coins: 15000, priceBRL: 44.99, tag: '🔥 Melhor custo' },
+  { id: 'pack-40000', coins: 40000, priceBRL: 99.99, tag: '👑 Pra zerar a garagem' },
+];
+const fmtBRL = v => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+function renderShop() {
+  const sc = $('shopCoins'); if (sc) sc.textContent = save.coins.toLocaleString('pt-BR');
+  $('packs').innerHTML = COIN_PACKS.map(p => `
+    <div class="pack">
+      ${p.tag ? `<span class="packTag">${p.tag}</span>` : ''}
+      <div class="packCoins">🪙 ${p.coins.toLocaleString('pt-BR')}</div>
+      <div class="packName">moedas</div>
+      <button class="primary buyBtn" data-pack="${p.id}">Comprar · ${fmtBRL(p.priceBRL)}</button>
+    </div>`).join('');
+  document.querySelectorAll('.buyBtn').forEach(b => b.onclick = () => startCheckout(COIN_PACKS.find(p => p.id === b.dataset.pack)));
+}
+// CHECKOUT — integração futura com Mercado Pago (Pix/cartão), ainda não ativada.
+// Quando a conta de pagamentos do Halano estiver conectada, o fluxo será:
+//   1. Cliente chama o SERVIDOR (ex.: POST /api/checkout { packId }) — nunca o
+//      Mercado Pago direto do navegador, e nunca coletando cartão no jogo.
+//   2. Servidor cria a preferência de pagamento com a credencial secreta
+//      (variável de ambiente no Render, fora do código) e devolve o link de
+//      pagamento (init_point) do Checkout Pro.
+//   3. Jogador paga na página do Mercado Pago (Pix ou cartão).
+//   4. Servidor recebe a notificação (webhook), confirma o pagamento na API e
+//      SÓ ENTÃO credita as moedas (idealmente numa conta do jogador no servidor).
+// Até lá: nenhum botão credita moedas nem simula compra aprovada.
+function startCheckout(pack) {
+  const msg = $('shopMsg');
+  msg.classList.remove('hidden');
+  msg.innerHTML = `🛒 O pacote de <b>🪙 ${pack.coins.toLocaleString('pt-BR')} moedas</b> por <b>${fmtBRL(pack.priceBRL)}</b> ainda não pode ser comprado: falta conectar a conta de pagamentos do Halano (Mercado Pago) pra receber via Pix ou cartão. Assim que estiver ativa, a compra abre aqui — sem pedir dado de cartão dentro do jogo. Por enquanto, dá pra ganhar moedas correndo: 1º lugar paga 800! 🏁`;
+  sfxClick();
+}
+renderShop();
 $('startBtn').onclick = () => send({ type: 'start_race' });
 $('leaveBtn').onclick = () => send({ type: 'leave_room' });
 
@@ -496,212 +539,152 @@ const cobbleTex = (() => {
 const cobblePattern = ctx.createPattern(cobbleTex, 'repeat');
 
 
-// ---------- áudio 100% sintetizado (WebAudio, sem arquivos) ----------
-// Música temática original do menu + efeitos da corrida. Começa após o 1º toque
-// (política dos navegadores); botão 🔊/🔇 controla tudo e a preferência fica salva.
+// ---------- áudio via arquivos <audio> (mídia real, não WebAudio) ----------
+// No iPhone, WebAudio é silenciado pela chavinha de silencioso e tem desbloqueio
+// frágil; elementos <audio> tocam como música/vídeo. Música, motor, drift e efeitos
+// são arquivos MP3 originais gerados por código em /audio/ (sem direitos autorais).
 const AudioSys = {
-  ctx: null, master: null, musicGain: null, sfxGain: null, noiseBuf: null,
-  musicTimer: null, nextNoteAt: 0, step: 0, mode: 'menu',
-  engine: null, driftGain: null, lastCrashAt: 0, wasNitro: false,
-  unlocked: false, wantEngine: false,
+  mode: 'menu', unlocked: false, wantEngine: false, lastCrashAt: 0, wasNitro: false,
+  els: {}, pools: {},
 };
-function audioRunning() { return !!(AudioSys.ctx && AudioSys.ctx.state === 'running'); }
+function makeAudio(src, { loop = false, volume = 1 } = {}) {
+  const a = new Audio(src);
+  a.loop = loop; a.preload = 'auto'; a.volume = volume;
+  a.muted = !save.sound;
+  if (a.setAttribute) { a.setAttribute('playsinline', ''); a.setAttribute('webkit-playsinline', ''); }
+  return a;
+}
+function audioInit() {
+  if (AudioSys.els.menu) return;
+  AudioSys.els.menu = makeAudio('audio/menu.mp3', { loop: true, volume: 0.55 });
+  AudioSys.els.engine = makeAudio('audio/engine.mp3', { loop: true, volume: 0 });
+  AudioSys.els.drift = makeAudio('audio/drift.mp3', { loop: true, volume: 0 });
+  // pool de elementos por efeito: permite sons sobrepostos sem cortar o anterior
+  for (const name of ['click', 'coin', 'beep', 'beep-final', 'nitro', 'whoosh', 'crash', 'fanfare']) {
+    AudioSys.pools[name] = [0, 1, 2].map(() => makeAudio(`audio/${name}.mp3`, { volume: 0.9 }));
+    AudioSys.pools[name].idx = 0;
+  }
+}
+audioInit();
+function allAudioEls() {
+  return [...Object.values(AudioSys.els), ...Object.values(AudioSys.pools).flat()];
+}
+function audioRunning() { return AudioSys.unlocked; }
 function refreshSoundHint() {
   const hint = $('soundHint'); if (!hint) return;
-  hint.classList.toggle('hidden', !save.sound || audioRunning());
+  hint.classList.toggle('hidden', !save.sound || AudioSys.unlocked);
 }
-function audioEnsure() {
-  if (AudioSys.ctx) return AudioSys.ctx;
-  const AC = window.AudioContext || window.webkitAudioContext;
-  if (!AC) return null;
-  const ctx = new AC();
-  AudioSys.ctx = ctx;
-  AudioSys.master = ctx.createGain(); AudioSys.master.gain.value = save.sound ? 0.9 : 0;
-  AudioSys.master.connect(ctx.destination);
-  AudioSys.musicGain = ctx.createGain(); AudioSys.musicGain.gain.value = AudioSys.mode === 'race' ? 0 : 0.42;
-  AudioSys.musicGain.connect(AudioSys.master);
-  AudioSys.sfxGain = ctx.createGain(); AudioSys.sfxGain.gain.value = 0.9;
-  AudioSys.sfxGain.connect(AudioSys.master);
-  const len = ctx.sampleRate * 1.2, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-  AudioSys.noiseBuf = buf;
-  if (ctx.addEventListener) ctx.addEventListener('statechange', () => { refreshSoundHint(); if (audioRunning()) onAudioUnlocked(); });
-  refreshSoundHint();
-  return ctx;
-}
-// iOS/Safari: o contexto nasce "suspended" e SÓ libera se for criado/retomado
-// dentro do gesto do usuário (touchend/click). Chamado em TODO gesto até rodar.
-function unlockAudio(create = true) {
-  if (!save.sound) { refreshSoundHint(); return; }
-  const ctx = create ? audioEnsure() : AudioSys.ctx; if (!ctx) { refreshSoundHint(); return; }
-  if (ctx.state === 'running') { onAudioUnlocked(); return; }
-  try { // buffer silencioso de desbloqueio (truque clássico do iOS)
-    const src = ctx.createBufferSource();
-    src.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
-    src.connect(ctx.destination); src.start(0);
-  } catch (e) {}
-  const p = ctx.resume && ctx.resume();
-  if (p && p.then) p.then(() => { refreshSoundHint(); if (audioRunning()) onAudioUnlocked(); }).catch(() => refreshSoundHint());
-  refreshSoundHint();
+// Tenta tocar; se o navegador rejeitar (sem gesto ainda), fica pendente pro próximo gesto.
+function tryPlay(el) {
+  if (!el || !save.sound) return Promise.resolve(false);
+  el.muted = false;
+  let p;
+  try { p = el.play(); } catch (e) { return Promise.resolve(false); }
+  if (p && p.then) return p.then(() => { onAudioUnlocked(); return true; }).catch(() => { refreshSoundHint(); return false; });
+  onAudioUnlocked(); return Promise.resolve(true);
 }
 function onAudioUnlocked() {
-  if (!audioRunning()) return;
   const first = !AudioSys.unlocked;
   AudioSys.unlocked = true;
   refreshSoundHint();
-  if (AudioSys.mode === 'menu') musicStart();
-  if (AudioSys.wantEngine && (racing || countdownOn)) engineStart();
-  if (first) sfxClick(); // confirmação audível de que o som liberou
+  if (first) {
+    if (AudioSys.mode === 'menu') tryPlay(AudioSys.els.menu);
+    if (AudioSys.wantEngine && (racing || countdownOn)) engineStart();
+  }
 }
-const midiHz = m => 440 * Math.pow(2, (m - 69) / 12);
-function tone({ type = 'sine', from = 440, to = null, at = 0, dur = 0.15, vol = 0.2, dest = null }) {
-  const ctx = AudioSys.ctx; if (!ctx || ctx.state !== 'running') return;
-  const t = ctx.currentTime + at;
-  const o = ctx.createOscillator(), g = ctx.createGain();
-  o.type = type; o.frequency.setValueAtTime(from, t);
-  if (to) o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + dur);
-  g.gain.setValueAtTime(0, t);
-  g.gain.linearRampToValueAtTime(vol, t + Math.min(0.012, dur * 0.2));
-  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g); g.connect(dest || AudioSys.sfxGain);
-  o.start(t); o.stop(t + dur + 0.05);
+// Chamado em TODO gesto até o primeiro play() resolver (iOS exige gesto do usuário).
+function unlockAudio() {
+  if (!save.sound) { refreshSoundHint(); return; }
+  audioInit();
+  if (AudioSys.unlocked) {
+    // já liberado: garante que o que deveria estar tocando, está
+    if (AudioSys.mode === 'menu' && AudioSys.els.menu.paused && !document.hidden) tryPlay(AudioSys.els.menu);
+    if (AudioSys.wantEngine && (racing || countdownOn) && AudioSys.els.engine.paused) engineStart();
+    return;
+  }
+  // primeiro play dentro do gesto: música do menu (ou motor, se já estiver em corrida)
+  tryPlay(AudioSys.mode === 'race' && AudioSys.wantEngine ? AudioSys.els.engine : AudioSys.els.menu);
+  refreshSoundHint();
 }
-function noiseHit({ at = 0, dur = 0.25, vol = 0.3, filter = 'lowpass', from = 1200, to = null, q = 0.8 }) {
-  const ctx = AudioSys.ctx; if (!ctx || ctx.state !== 'running') return;
-  const t = ctx.currentTime + at;
-  const src = ctx.createBufferSource(); src.buffer = AudioSys.noiseBuf; src.loop = true;
-  const f = ctx.createBiquadFilter(); f.type = filter; f.Q.value = q;
-  f.frequency.setValueAtTime(from, t);
-  if (to) f.frequency.exponentialRampToValueAtTime(Math.max(40, to), t + dur);
-  const g = ctx.createGain();
-  g.gain.setValueAtTime(0, t);
-  g.gain.linearRampToValueAtTime(vol, t + 0.015);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  src.connect(f); f.connect(g); g.connect(AudioSys.sfxGain);
-  src.start(t); src.stop(t + dur + 0.05);
+function playSfx(name, volume = 0.9) {
+  if (!save.sound) return;
+  audioInit();
+  const pool = AudioSys.pools[name]; if (!pool) return;
+  const el = pool[pool.idx++ % pool.length];
+  el.volume = volume;
+  try { el.currentTime = 0; } catch (e) {}
+  tryPlay(el);
 }
-function sfxClick() { if (audioEnsure()) tone({ type: 'triangle', from: 880, to: 660, dur: 0.07, vol: 0.12 }); }
-function sfxCoin() { if (!audioEnsure()) return; [988, 1319, 1568].forEach((f, i) => tone({ type: 'square', from: f, at: i * 0.07, dur: 0.16, vol: 0.10 })); }
+function sfxClick() { playSfx('click', 0.6); }
+function sfxCoin() { playSfx('coin', 0.8); }
 function sfxCrash() {
   const now = performance.now();
-  if (now - AudioSys.lastCrashAt < 280 || !audioEnsure()) return;
+  if (now - AudioSys.lastCrashAt < 280) return;
   AudioSys.lastCrashAt = now;
-  noiseHit({ dur: 0.32, vol: 0.5, filter: 'lowpass', from: 2600, to: 180 });
-  tone({ type: 'sine', from: 130, to: 42, dur: 0.30, vol: 0.5 });
+  playSfx('crash', 1);
 }
-function sfxWhoosh() { if (audioEnsure()) noiseHit({ dur: 0.34, vol: 0.22, filter: 'bandpass', from: 500, to: 2600, q: 1.6 }); }
-function sfxNitro() { if (audioEnsure()) noiseHit({ dur: 0.55, vol: 0.30, filter: 'bandpass', from: 700, to: 4200, q: 1.2 }); }
-function sfxBeep(final) { if (audioEnsure()) tone({ type: 'square', from: final ? 1047 : 587, dur: final ? 0.55 : 0.20, vol: 0.20 }); }
-function sfxFanfare() {
-  if (!audioEnsure()) return;
-  [523, 659, 784, 1047].forEach((f, i) => tone({ type: 'triangle', from: f, at: i * 0.13, dur: 0.42, vol: 0.22 }));
-  tone({ type: 'triangle', from: 1319, at: 0.55, dur: 0.7, vol: 0.2 });
+function sfxWhoosh() { playSfx('whoosh', 0.8); }
+function sfxNitro() { playSfx('nitro', 0.95); }
+function sfxBeep(final) { playSfx(final ? 'beep-final' : 'beep', 0.9); }
+function sfxFanfare() { playSfx('fanfare', 0.95); }
+// --- música do menu: arquivo em loop; some na corrida (motor assume) ---
+let musicFade = null;
+function fadeMusic(to, ms = 700) {
+  const el = AudioSys.els.menu; if (!el) return;
+  clearInterval(musicFade);
+  const from = el.volume, t0 = performance.now();
+  musicFade = setInterval(() => {
+    const k = Math.min(1, (performance.now() - t0) / ms);
+    el.volume = from + (to - from) * k;
+    if (k >= 1) { clearInterval(musicFade); if (to === 0) el.pause(); }
+  }, 40);
 }
-// --- música do menu: loop original arcade 124 BPM (Am – F – C – G) ---
-const MUSIC = { bpm: 124, chords: [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]], roots: [33, 29, 36, 31] };
-function musicStep(step, at) {
-  const ctx = AudioSys.ctx, spb = 60 / MUSIC.bpm / 4; // semicolcheia
-  const bar = Math.floor(step / 16) % 4, s16 = step % 16;
-  const rel = at - ctx.currentTime;
-  if (s16 % 4 === 0) tone({ type: 'sine', from: 150, to: 46, at: rel, dur: 0.13, vol: 0.85, dest: AudioSys.musicGain }); // bumbo
-  if (s16 === 4 || s16 === 12) { // caixa
-    const src = ctx.createBufferSource(); src.buffer = AudioSys.noiseBuf; src.loop = true;
-    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1900; f.Q.value = 0.7;
-    const g = ctx.createGain(); g.gain.setValueAtTime(0.34, at); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.11);
-    src.connect(f); f.connect(g); g.connect(AudioSys.musicGain); src.start(at); src.stop(at + 0.14);
-  }
-  if (s16 % 2 === 0) { // chimbal (mais forte no contratempo)
-    const src = ctx.createBufferSource(); src.buffer = AudioSys.noiseBuf; src.loop = true;
-    const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 7500;
-    const g = ctx.createGain(); g.gain.setValueAtTime(s16 % 4 === 2 ? 0.16 : 0.07, at);
-    g.gain.exponentialRampToValueAtTime(0.0001, at + 0.045);
-    src.connect(f); f.connect(g); g.connect(AudioSys.musicGain); src.start(at); src.stop(at + 0.06);
-  }
-  if (s16 % 2 === 0) // baixo pulsante em colcheias
-    tone({ type: 'sawtooth', from: midiHz(MUSIC.roots[bar] + 12), at: rel, dur: spb * 1.7, vol: 0.20, dest: AudioSys.musicGain });
-  if (s16 === 0) // pad do acorde no início do compasso
-    for (const n of MUSIC.chords[bar])
-      tone({ type: 'triangle', from: midiHz(n + 12), at: rel, dur: spb * 15, vol: 0.055, dest: AudioSys.musicGain });
-  // arpejo empolgante (notas do acorde + oitava), padrão original
-  const arpNotes = [...MUSIC.chords[bar].map(n => n + 24), MUSIC.chords[bar][0] + 36];
-  const arpPattern = [0, 1, 2, 3, 2, 1, 2, 3, 0, 1, 2, 3, 2, 3, 2, 1];
-  tone({ type: 'square', from: midiHz(arpNotes[arpPattern[s16]]), at: rel, dur: spb * 0.92, vol: 0.075, dest: AudioSys.musicGain });
-}
-function musicStart() {
-  if (!audioRunning() || AudioSys.musicTimer) return; // só agenda com o contexto rodando
-  AudioSys.nextNoteAt = AudioSys.ctx.currentTime + 0.06;
-  AudioSys.step = 0;
-  AudioSys.musicTimer = setInterval(() => {
-    if (!audioRunning()) { if (AudioSys.ctx) AudioSys.nextNoteAt = AudioSys.ctx.currentTime + 0.06; return; }
-    const spb = 60 / MUSIC.bpm / 4;
-    while (AudioSys.nextNoteAt < AudioSys.ctx.currentTime + 0.22) {
-      musicStep(AudioSys.step, AudioSys.nextNoteAt);
-      AudioSys.nextNoteAt += spb; AudioSys.step++;
-    }
-  }, 90);
-}
-function setMusicMode(mode) { // 'menu' toca; 'race' abaixa até sumir (motor assume)
+function setMusicMode(mode) {
   AudioSys.mode = mode;
-  if (!AudioSys.ctx) { refreshSoundHint(); return; }
-  const t = AudioSys.ctx.currentTime;
-  AudioSys.musicGain.gain.cancelScheduledValues(t);
-  AudioSys.musicGain.gain.setValueAtTime(AudioSys.musicGain.gain.value, t);
-  AudioSys.musicGain.gain.linearRampToValueAtTime(mode === 'race' ? 0 : 0.42, t + 0.7);
-  if (mode === 'menu') musicStart();
+  audioInit();
+  if (!save.sound) { refreshSoundHint(); return; }
+  if (mode === 'race') fadeMusic(0);
+  else if (AudioSys.unlocked && !document.hidden) { tryPlay(AudioSys.els.menu); fadeMusic(0.55); }
+  refreshSoundHint();
 }
-// --- motor + drift contínuos durante a corrida ---
+// --- motor + drift: loops de áudio, tom via playbackRate conforme a velocidade ---
 function engineStart() {
   AudioSys.wantEngine = true;
-  if (!audioRunning() || AudioSys.engine) return; // libera no desbloqueio, se preciso
-  const ctx = AudioSys.ctx;
-  const o1 = ctx.createOscillator(); o1.type = 'sawtooth';
-  const o2 = ctx.createOscillator(); o2.type = 'square';
-  const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 700; f.Q.value = 2.2;
-  const g = ctx.createGain(); g.gain.value = 0;
-  o1.connect(f); o2.connect(f); f.connect(g); g.connect(AudioSys.sfxGain);
-  o1.start(); o2.start();
-  const driftSrc = ctx.createBufferSource(); driftSrc.buffer = AudioSys.noiseBuf; driftSrc.loop = true;
-  const df = ctx.createBiquadFilter(); df.type = 'bandpass'; df.frequency.value = 1050; df.Q.value = 1.4;
-  const dg = ctx.createGain(); dg.gain.value = 0;
-  driftSrc.connect(df); df.connect(dg); dg.connect(AudioSys.sfxGain);
-  driftSrc.start();
-  AudioSys.engine = { o1, o2, f, g };
-  AudioSys.driftGain = dg;
+  audioInit();
+  if (!save.sound || !AudioSys.unlocked) return; // entra assim que o som liberar
+  if (AudioSys.els.engine.paused) tryPlay(AudioSys.els.engine);
+  if (AudioSys.els.drift.paused) tryPlay(AudioSys.els.drift);
 }
 function engineUpdate(speed, nitroOn, drifting, braking) {
-  if (!AudioSys.engine) return;
-  const t = AudioSys.ctx.currentTime;
-  const rpm = 52 + speed * 0.62 + (nitroOn ? 26 : 0);
-  AudioSys.engine.o1.frequency.setTargetAtTime(rpm, t, 0.06);
-  AudioSys.engine.o2.frequency.setTargetAtTime(rpm * 1.494, t, 0.06);
-  AudioSys.engine.f.frequency.setTargetAtTime(420 + speed * 5.2 + (nitroOn ? 900 : 0), t, 0.08);
-  AudioSys.engine.g.gain.setTargetAtTime(racing || countdownOn ? 0.055 + Math.min(0.075, speed / 3200) : 0, t, 0.09);
-  if (AudioSys.driftGain)
-    AudioSys.driftGain.gain.setTargetAtTime(drifting || (braking && speed > 90) ? 0.16 : 0, t, 0.05);
+  audioInit();
+  const eng = AudioSys.els.engine, dr = AudioSys.els.drift;
+  // playbackRate sobe com a velocidade (0.65 parado → ~2.3 no top speed)
+  eng.playbackRate = Math.min(2.4, 0.65 + speed / 200 + (nitroOn ? 0.18 : 0));
+  eng.volume = save.sound && (racing || countdownOn) ? Math.min(0.85, 0.35 + speed / 600) : 0;
+  dr.volume = save.sound && (drifting || (braking && speed > 90)) ? 0.5 : 0;
   if (nitroOn && !AudioSys.wasNitro) sfxNitro();
   AudioSys.wasNitro = !!nitroOn;
 }
 function engineStop() {
   AudioSys.wantEngine = false;
-  if (!AudioSys.engine) return;
-  const e = AudioSys.engine, dg = AudioSys.driftGain, t = AudioSys.ctx.currentTime;
-  e.g.gain.setTargetAtTime(0, t, 0.08);
-  if (dg) dg.gain.setTargetAtTime(0, t, 0.05);
-  setTimeout(() => { try { e.o1.stop(); e.o2.stop(); } catch (err) {} }, 450);
-  AudioSys.engine = null; AudioSys.driftGain = null; AudioSys.wasNitro = false;
+  AudioSys.wasNitro = false;
+  if (!AudioSys.els.engine) return;
+  AudioSys.els.engine.pause(); AudioSys.els.engine.volume = 0;
+  AudioSys.els.drift.pause(); AudioSys.els.drift.volume = 0;
 }
-// botão de som (menu + HUD) e gestos: desbloqueia áudio (iOS) e, no celular, tela cheia horizontal
+// botão de som (menu + HUD): controla TODOS os elementos de áudio
 function refreshSoundBtns() { document.querySelectorAll('.soundBtn').forEach(b => b.textContent = save.sound ? '🔊' : '🔇'); refreshSoundHint(); }
 document.querySelectorAll('.soundBtn').forEach(b => b.addEventListener('click', () => {
   save.sound = !save.sound; persist(); refreshSoundBtns();
-  if (save.sound) unlockAudio(); // dentro do gesto: cria/retoma o contexto
-  if (AudioSys.ctx && AudioSys.master)
-    AudioSys.master.gain.setTargetAtTime(save.sound ? 0.9 : 0, AudioSys.ctx.currentTime, 0.03);
+  audioInit();
+  for (const el of allAudioEls()) el.muted = !save.sound;
+  if (save.sound) { unlockAudio(); if (AudioSys.mode === 'menu') { tryPlay(AudioSys.els.menu); fadeMusic(0.55); } }
+  else { AudioSys.els.menu.pause(); AudioSys.els.engine.pause(); AudioSys.els.drift.pause(); }
 }));
 refreshSoundBtns(); refreshSoundHint();
 let fullscreenTried = false;
 function onUserGesture() {
-  unlockAudio(); // em TODO gesto até o contexto rodar (iPhone exige touchend/click)
+  unlockAudio(); // em TODO gesto até o primeiro play() resolver
   if (fullscreenTried) return; fullscreenTried = true;
   // celular/tablet: já entra em tela cheia + trava horizontal desde o menu
   if (matchMedia('(pointer:coarse)').matches) {
@@ -713,8 +696,12 @@ function onUserGesture() {
   }
 }
 for (const ev of ['touchend', 'pointerup', 'click', 'keydown']) addEventListener(ev, onUserGesture, { passive: true });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) unlockAudio(false); });
-addEventListener('pageshow', () => unlockAudio(false));
+document.addEventListener('visibilitychange', () => {
+  audioInit();
+  if (document.hidden) { AudioSys.els.menu.pause(); } // pausa a música ao sair da aba
+  else if (save.sound && AudioSys.unlocked && AudioSys.mode === 'menu') { tryPlay(AudioSys.els.menu); fadeMusic(0.55); }
+});
+addEventListener('pageshow', () => { if (save.sound && AudioSys.unlocked && AudioSys.mode === 'menu' && !document.hidden) tryPlay(AudioSys.els.menu); });
 document.addEventListener('click', e => { if (e.target.closest('button') && !e.target.closest('.soundBtn')) sfxClick(); });
 $('portraitOk').onclick = () => document.body.classList.add('portrait-ok');
 
