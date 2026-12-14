@@ -19,6 +19,8 @@ save.owned = save.owned || ['vetor'];
 save.car = save.car || 'vetor';
 save.color = save.color || COLORS[0];
 save.name = save.name || '';
+save.sound = save.sound !== false; // som ligado por padrão, preferência salva
+let spritesReady = false; // vira true quando os sprites de carro são definidos
 function persist() { localStorage.setItem('asfaltoNeon', JSON.stringify(save)); $('coins').textContent = save.coins.toLocaleString('pt-BR'); }
 $('name').value = save.name;
 
@@ -27,20 +29,21 @@ function renderGarage() {
   $('cars').innerHTML = CARS.map(c => {
     const owned = save.owned.includes(c.id);
     return `<div class="car ${save.car === c.id ? 'sel' : ''}" data-car="${c.id}">
-      <div class="swatch" style="background:linear-gradient(90deg,${save.color},#222)"></div>
-      <b>${c.name}</b><small>Top ${c.top} km/h</small><br>
-      <span class="price">${owned ? (save.car === c.id ? '✅ Em uso' : 'Usar') : '🪙 ' + c.price.toLocaleString('pt-BR')}</span></div>`;
+      <img class="carIcon" data-icon-car="${c.id}" alt="">
+      <div class="carInfo"><b>${c.name}</b><small>Top ${c.top} km/h</small>
+      <span class="price">${owned ? (save.car === c.id ? '✅ Em uso' : 'Usar') : '🪙 ' + c.price.toLocaleString('pt-BR')}</span></div></div>`;
   }).join('');
   document.querySelectorAll('.car').forEach(el => el.onclick = () => {
     const car = CARS.find(c => c.id === el.dataset.car);
     if (!save.owned.includes(car.id)) {
       if (save.coins < car.price) return alert(`Faltam ${(car.price - save.coins).toLocaleString('pt-BR')} moedas para o ${car.name}.`);
-      save.coins -= car.price; save.owned.push(car.id);
+      save.coins -= car.price; save.owned.push(car.id); sfxCoin();
     }
-    save.car = car.id; persist(); renderGarage(); sendCar();
+    save.car = car.id; persist(); renderGarage(); sendCar(); sfxClick();
   });
   $('colors').innerHTML = COLORS.map(c => `<div class="colorDot ${save.color === c ? 'sel' : ''}" data-color="${c}" style="background:${c}"></div>`).join('');
-  document.querySelectorAll('.colorDot').forEach(el => el.onclick = () => { save.color = el.dataset.color; persist(); renderGarage(); sendCar(); });
+  fillCarIcons();
+  document.querySelectorAll('.colorDot').forEach(el => el.onclick = () => { save.color = el.dataset.color; persist(); renderGarage(); sendCar(); sfxClick(); });
 }
 persist(); renderGarage();
 
@@ -84,11 +87,12 @@ function handle(m) {
     $('roomCode').textContent = m.code;
     chatLine(`Você entrou na sala <b>${m.code}</b>.`, 'sys');
   } else if (m.type === 'left') {
-    roomCode = null; exitRaceMode();
+    roomCode = null; exitRaceMode(); engineStop(); setMusicMode('menu');
     $('lobbyCard').classList.add('hidden'); $('chatCard').classList.add('hidden'); $('menuCard').classList.remove('hidden');
   } else if (m.type === 'lobby') {
     lobbyPlayers = m.players;
-    $('players').innerHTML = m.players.map(p => `<li><span><span style="color:${esc(p.color)}">●</span> ${esc(p.name)}${p.id === myId ? ' (você)' : ''}</span><span>${p.host ? '👑 dono' : ''}</span></li>`).join('');
+    $('players').innerHTML = m.players.map(p => { const pc = CARS.find(c => c.id === p.car); return `<li><span class="playerWho"><img class="playerCarIcon" data-icon-car="${esc(p.car)}" data-icon-color="${esc(p.color)}" alt=""><span>${esc(p.name)}${p.id === myId ? ' (você)' : ''}<small>${pc ? esc(pc.name) : ''}</small></span></span><span>${p.host ? '👑 dono' : ''}</span></li>`; }).join('');
+    fillCarIcons();
     $('startBtn').classList.toggle('hidden', !isHost || m.racing);
     $('waitHost').classList.toggle('hidden', isHost || m.racing);
     const sel = $('chatTarget'); const cur = sel.value;
@@ -128,8 +132,10 @@ async function enterRaceMode() {
 }
 function exitRaceMode() {
   document.body.classList.remove('racing');
-  try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {}
-  if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+  if (!matchMedia('(pointer:coarse)').matches) { // desktop: sai da tela cheia; celular: menu continua horizontal em tela cheia
+    try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {}
+    if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+  }
   setTimeout(resize, 80);
 }
 $('fsBtn').onclick = () => enterRaceMode();
@@ -172,6 +178,7 @@ const lerp = (a, b, t) => a + (b - a) * t;
 // Vista traseira 3/4 levemente de cima, como nos arcades: aerofólio, vidro,
 // lanternas com glow, difusor, escapamentos, rodas largas e reflexos.
 const carSpriteCache = new Map();
+const carIconCache = new Map();
 function carSprite(color, variant) {
   const key = color + '|' + variant;
   if (carSpriteCache.has(key)) return carSpriteCache.get(key);
@@ -362,6 +369,19 @@ function carSprite(color, variant) {
   carSpriteCache.set(key, c);
   return c;
 }
+function carIconURL(carId, color) {
+  const idx = Math.max(0, CARS.findIndex(c => c.id === carId));
+  const col = /^#[0-9a-f]{6}$/i.test(color || '') ? color : COLORS[0];
+  const key = carId + '|' + col;
+  if (!carIconCache.has(key)) carIconCache.set(key, carSprite(col, idx % 4).toDataURL());
+  return carIconCache.get(key);
+}
+function fillCarIcons() {
+  if (!spritesReady) return; // sprites ainda não definidos no 1º render; re-render abaixo preenche
+  document.querySelectorAll('img[data-icon-car]').forEach(img => {
+    img.src = carIconURL(img.dataset.iconCar, img.dataset.iconColor || save.color);
+  });
+}
 function drawCarSprite(x, yGround, w, color, variant, tilt, label, labelColor) {
   const img = carSprite(color, variant);
   const h = w * img.height / img.width;
@@ -380,6 +400,9 @@ function drawCarSprite(x, yGround, w, color, variant, tilt, label, labelColor) {
     ctx.fillText(label, x, ly);
   }
 }
+
+spritesReady = true;
+renderGarage(); // agora com os ícones dos carros
 
 // nuvem pré-renderizada
 const cloudSprite = (() => {
@@ -427,6 +450,195 @@ const cobbleTex = (() => {
 })();
 const cobblePattern = ctx.createPattern(cobbleTex, 'repeat');
 
+
+// ---------- áudio 100% sintetizado (WebAudio, sem arquivos) ----------
+// Música temática original do menu + efeitos da corrida. Começa após o 1º toque
+// (política dos navegadores); botão 🔊/🔇 controla tudo e a preferência fica salva.
+const AudioSys = {
+  ctx: null, master: null, musicGain: null, sfxGain: null, noiseBuf: null,
+  musicTimer: null, nextNoteAt: 0, step: 0, mode: 'menu',
+  engine: null, driftGain: null, lastCrashAt: 0, wasNitro: false,
+};
+function audioEnsure() {
+  if (AudioSys.ctx) { if (AudioSys.ctx.state === 'suspended' && save.sound) AudioSys.ctx.resume().catch(() => {}); return AudioSys.ctx; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
+  const ctx = new AC();
+  AudioSys.ctx = ctx;
+  AudioSys.master = ctx.createGain(); AudioSys.master.gain.value = save.sound ? 0.9 : 0;
+  AudioSys.master.connect(ctx.destination);
+  AudioSys.musicGain = ctx.createGain(); AudioSys.musicGain.gain.value = AudioSys.mode === 'race' ? 0 : 0.42;
+  AudioSys.musicGain.connect(AudioSys.master);
+  AudioSys.sfxGain = ctx.createGain(); AudioSys.sfxGain.gain.value = 0.9;
+  AudioSys.sfxGain.connect(AudioSys.master);
+  const len = ctx.sampleRate * 1.2, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  AudioSys.noiseBuf = buf;
+  return ctx;
+}
+const midiHz = m => 440 * Math.pow(2, (m - 69) / 12);
+function tone({ type = 'sine', from = 440, to = null, at = 0, dur = 0.15, vol = 0.2, dest = null }) {
+  const ctx = AudioSys.ctx; if (!ctx) return;
+  const t = ctx.currentTime + at;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = type; o.frequency.setValueAtTime(from, t);
+  if (to) o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + dur);
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(vol, t + Math.min(0.012, dur * 0.2));
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(dest || AudioSys.sfxGain);
+  o.start(t); o.stop(t + dur + 0.05);
+}
+function noiseHit({ at = 0, dur = 0.25, vol = 0.3, filter = 'lowpass', from = 1200, to = null, q = 0.8 }) {
+  const ctx = AudioSys.ctx; if (!ctx) return;
+  const t = ctx.currentTime + at;
+  const src = ctx.createBufferSource(); src.buffer = AudioSys.noiseBuf; src.loop = true;
+  const f = ctx.createBiquadFilter(); f.type = filter; f.Q.value = q;
+  f.frequency.setValueAtTime(from, t);
+  if (to) f.frequency.exponentialRampToValueAtTime(Math.max(40, to), t + dur);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(vol, t + 0.015);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(f); f.connect(g); g.connect(AudioSys.sfxGain);
+  src.start(t); src.stop(t + dur + 0.05);
+}
+function sfxClick() { if (audioEnsure()) tone({ type: 'triangle', from: 880, to: 660, dur: 0.07, vol: 0.12 }); }
+function sfxCoin() { if (!audioEnsure()) return; [988, 1319, 1568].forEach((f, i) => tone({ type: 'square', from: f, at: i * 0.07, dur: 0.16, vol: 0.10 })); }
+function sfxCrash() {
+  const now = performance.now();
+  if (now - AudioSys.lastCrashAt < 280 || !audioEnsure()) return;
+  AudioSys.lastCrashAt = now;
+  noiseHit({ dur: 0.32, vol: 0.5, filter: 'lowpass', from: 2600, to: 180 });
+  tone({ type: 'sine', from: 130, to: 42, dur: 0.30, vol: 0.5 });
+}
+function sfxWhoosh() { if (audioEnsure()) noiseHit({ dur: 0.34, vol: 0.22, filter: 'bandpass', from: 500, to: 2600, q: 1.6 }); }
+function sfxNitro() { if (audioEnsure()) noiseHit({ dur: 0.55, vol: 0.30, filter: 'bandpass', from: 700, to: 4200, q: 1.2 }); }
+function sfxBeep(final) { if (audioEnsure()) tone({ type: 'square', from: final ? 1047 : 587, dur: final ? 0.55 : 0.20, vol: 0.20 }); }
+function sfxFanfare() {
+  if (!audioEnsure()) return;
+  [523, 659, 784, 1047].forEach((f, i) => tone({ type: 'triangle', from: f, at: i * 0.13, dur: 0.42, vol: 0.22 }));
+  tone({ type: 'triangle', from: 1319, at: 0.55, dur: 0.7, vol: 0.2 });
+}
+// --- música do menu: loop original arcade 124 BPM (Am – F – C – G) ---
+const MUSIC = { bpm: 124, chords: [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]], roots: [33, 29, 36, 31] };
+function musicStep(step, at) {
+  const ctx = AudioSys.ctx, spb = 60 / MUSIC.bpm / 4; // semicolcheia
+  const bar = Math.floor(step / 16) % 4, s16 = step % 16;
+  const rel = at - ctx.currentTime;
+  if (s16 % 4 === 0) tone({ type: 'sine', from: 150, to: 46, at: rel, dur: 0.13, vol: 0.85, dest: AudioSys.musicGain }); // bumbo
+  if (s16 === 4 || s16 === 12) { // caixa
+    const src = ctx.createBufferSource(); src.buffer = AudioSys.noiseBuf; src.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1900; f.Q.value = 0.7;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.34, at); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.11);
+    src.connect(f); f.connect(g); g.connect(AudioSys.musicGain); src.start(at); src.stop(at + 0.14);
+  }
+  if (s16 % 2 === 0) { // chimbal (mais forte no contratempo)
+    const src = ctx.createBufferSource(); src.buffer = AudioSys.noiseBuf; src.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 7500;
+    const g = ctx.createGain(); g.gain.setValueAtTime(s16 % 4 === 2 ? 0.16 : 0.07, at);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + 0.045);
+    src.connect(f); f.connect(g); g.connect(AudioSys.musicGain); src.start(at); src.stop(at + 0.06);
+  }
+  if (s16 % 2 === 0) // baixo pulsante em colcheias
+    tone({ type: 'sawtooth', from: midiHz(MUSIC.roots[bar] + 12), at: rel, dur: spb * 1.7, vol: 0.20, dest: AudioSys.musicGain });
+  if (s16 === 0) // pad do acorde no início do compasso
+    for (const n of MUSIC.chords[bar])
+      tone({ type: 'triangle', from: midiHz(n + 12), at: rel, dur: spb * 15, vol: 0.055, dest: AudioSys.musicGain });
+  // arpejo empolgante (notas do acorde + oitava), padrão original
+  const arpNotes = [...MUSIC.chords[bar].map(n => n + 24), MUSIC.chords[bar][0] + 36];
+  const arpPattern = [0, 1, 2, 3, 2, 1, 2, 3, 0, 1, 2, 3, 2, 3, 2, 1];
+  tone({ type: 'square', from: midiHz(arpNotes[arpPattern[s16]]), at: rel, dur: spb * 0.92, vol: 0.075, dest: AudioSys.musicGain });
+}
+function musicStart() {
+  if (!audioEnsure() || AudioSys.musicTimer) return;
+  AudioSys.nextNoteAt = AudioSys.ctx.currentTime + 0.06;
+  AudioSys.step = 0;
+  AudioSys.musicTimer = setInterval(() => {
+    if (!AudioSys.ctx) return;
+    const spb = 60 / MUSIC.bpm / 4;
+    while (AudioSys.nextNoteAt < AudioSys.ctx.currentTime + 0.22) {
+      musicStep(AudioSys.step, AudioSys.nextNoteAt);
+      AudioSys.nextNoteAt += spb; AudioSys.step++;
+    }
+  }, 90);
+}
+function setMusicMode(mode) { // 'menu' toca; 'race' abaixa até sumir (motor assume)
+  AudioSys.mode = mode;
+  if (!AudioSys.ctx) return;
+  const t = AudioSys.ctx.currentTime;
+  AudioSys.musicGain.gain.cancelScheduledValues(t);
+  AudioSys.musicGain.gain.setValueAtTime(AudioSys.musicGain.gain.value, t);
+  AudioSys.musicGain.gain.linearRampToValueAtTime(mode === 'race' ? 0 : 0.42, t + 0.7);
+  if (mode === 'menu') musicStart();
+}
+// --- motor + drift contínuos durante a corrida ---
+function engineStart() {
+  if (!audioEnsure() || AudioSys.engine) return;
+  const ctx = AudioSys.ctx;
+  const o1 = ctx.createOscillator(); o1.type = 'sawtooth';
+  const o2 = ctx.createOscillator(); o2.type = 'square';
+  const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 700; f.Q.value = 2.2;
+  const g = ctx.createGain(); g.gain.value = 0;
+  o1.connect(f); o2.connect(f); f.connect(g); g.connect(AudioSys.sfxGain);
+  o1.start(); o2.start();
+  const driftSrc = ctx.createBufferSource(); driftSrc.buffer = AudioSys.noiseBuf; driftSrc.loop = true;
+  const df = ctx.createBiquadFilter(); df.type = 'bandpass'; df.frequency.value = 1050; df.Q.value = 1.4;
+  const dg = ctx.createGain(); dg.gain.value = 0;
+  driftSrc.connect(df); df.connect(dg); dg.connect(AudioSys.sfxGain);
+  driftSrc.start();
+  AudioSys.engine = { o1, o2, f, g };
+  AudioSys.driftGain = dg;
+}
+function engineUpdate(speed, nitroOn, drifting, braking) {
+  if (!AudioSys.engine) return;
+  const t = AudioSys.ctx.currentTime;
+  const rpm = 52 + speed * 0.62 + (nitroOn ? 26 : 0);
+  AudioSys.engine.o1.frequency.setTargetAtTime(rpm, t, 0.06);
+  AudioSys.engine.o2.frequency.setTargetAtTime(rpm * 1.494, t, 0.06);
+  AudioSys.engine.f.frequency.setTargetAtTime(420 + speed * 5.2 + (nitroOn ? 900 : 0), t, 0.08);
+  AudioSys.engine.g.gain.setTargetAtTime(racing || countdownOn ? 0.055 + Math.min(0.075, speed / 3200) : 0, t, 0.09);
+  if (AudioSys.driftGain)
+    AudioSys.driftGain.gain.setTargetAtTime(drifting || (braking && speed > 90) ? 0.16 : 0, t, 0.05);
+  if (nitroOn && !AudioSys.wasNitro) sfxNitro();
+  AudioSys.wasNitro = !!nitroOn;
+}
+function engineStop() {
+  if (!AudioSys.engine) return;
+  const e = AudioSys.engine, dg = AudioSys.driftGain, t = AudioSys.ctx.currentTime;
+  e.g.gain.setTargetAtTime(0, t, 0.08);
+  if (dg) dg.gain.setTargetAtTime(0, t, 0.05);
+  setTimeout(() => { try { e.o1.stop(); e.o2.stop(); } catch (err) {} }, 450);
+  AudioSys.engine = null; AudioSys.driftGain = null; AudioSys.wasNitro = false;
+}
+// botão de som (menu + HUD) e 1º toque: libera áudio, música e (no celular) tela cheia horizontal
+function refreshSoundBtns() { document.querySelectorAll('.soundBtn').forEach(b => b.textContent = save.sound ? '🔊' : '🔇'); }
+document.querySelectorAll('.soundBtn').forEach(b => b.addEventListener('click', () => {
+  save.sound = !save.sound; persist(); refreshSoundBtns();
+  if (audioEnsure()) {
+    AudioSys.master.gain.setTargetAtTime(save.sound ? 0.9 : 0, AudioSys.ctx.currentTime, 0.03);
+    if (save.sound) { AudioSys.ctx.resume().catch(() => {}); if (AudioSys.mode === 'menu') musicStart(); }
+  }
+}));
+refreshSoundBtns();
+let firstGestureDone = false;
+function onFirstGesture() {
+  if (firstGestureDone) return; firstGestureDone = true;
+  if (audioEnsure() && save.sound && AudioSys.mode === 'menu') musicStart();
+  // celular/tablet: já entra em tela cheia + trava horizontal desde o menu
+  if (matchMedia('(pointer:coarse)').matches) {
+    const el = document.documentElement;
+    const p = !document.fullscreenElement && el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }).catch(() => el.requestFullscreen && el.requestFullscreen()) : Promise.resolve();
+    Promise.resolve(p).then(() => {
+      if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
+    }).catch(() => {});
+  }
+}
+addEventListener('pointerdown', onFirstGesture);
+addEventListener('keydown', onFirstGesture);
+document.addEventListener('click', e => { if (e.target.closest('button') && !e.target.closest('.soundBtn')) sfxClick(); });
+$('portraitOk').onclick = () => document.body.classList.add('portrait-ok');
+
 // ---------- corrida ----------
 function startCountdown(sec) {
   $('results').classList.add('hidden'); $('hud').classList.remove('hidden'); $('touch').classList.remove('hidden');
@@ -442,10 +654,11 @@ function startCountdown(sec) {
   }));
   popups.length = 0; lastPlace = 1; coolShown = false; lastFireworkAt = 0;
   enterRaceMode();
+  setMusicMode('race'); engineStart();
   countdownOn = true; countdownStartAt = performance.now(); countdownTotal = sec;
   const cd = $('countdown'); cd.classList.remove('hidden');
   let n = sec;
-  const showNum = v => { cd.textContent = v; cd.classList.remove('pop'); void cd.offsetWidth; cd.classList.add('pop'); };
+  const showNum = v => { sfxBeep(v === 'VAI!'); cd.textContent = v; cd.classList.remove('pop'); void cd.offsetWidth; cd.classList.add('pop'); };
   showNum(n);
   const iv = setInterval(() => { n--; if (n <= 0) { clearInterval(iv); showNum('VAI!'); setTimeout(() => cd.classList.add('hidden'), 600); } else showNum(n); }, 1000);
   lastT = performance.now();
@@ -493,7 +706,7 @@ function loop(t) {
     for (const tr of traffic) {
       const d = tr.at - me.progress;
       if (d > 0 && d < 9 && Math.abs(tr.lane - me.lane) < 0.42) {
-        if (me.speed > tr.speed + 25) { shake = Math.min(1, shake + 0.55); burstSparks(W / 2 + (tr.lane - me.lane) * W * 0.12, H * 0.84, 22); }
+        if (me.speed > tr.speed + 25) { sfxCrash(); shake = Math.min(1, shake + 0.55); burstSparks(W / 2 + (tr.lane - me.lane) * W * 0.12, H * 0.84, 22); }
         me.speed = Math.min(me.speed, tr.speed); me.nitro = Math.min(100, me.nitro + 6);
       }
       if (!tr.passed && d < 0 && d > -14) {
@@ -502,7 +715,7 @@ function loop(t) {
           me.nitro = Math.min(100, me.nitro + 7);
           burstSparks(W / 2 + Math.sign(tr.lane - me.lane || 1) * W * 0.10, H * 0.86, 18);
           spawnParticle({ type: 'ring', x: W / 2, y: H * 0.80, vx: 0, vy: -40, life: 0.45, t: 0, size: W * 0.06 });
-          spawnPopup('QUASE! +NITRO', '#00e5ff');
+          spawnPopup('QUASE! +NITRO', '#00e5ff'); sfxWhoosh();
         }
       }
       if (d < -30) { tr.at = me.progress + 900 + Math.random() * 600; tr.lane = (Math.random() * 2 - 1) * 1.1; tr.passed = false; }
@@ -534,6 +747,7 @@ function loop(t) {
         vx: (Math.random() * 2 - 1) * 60, vy: -30 - Math.random() * 60,
         life: 0.5 + Math.random() * 0.4, t: 0, size: 8 + Math.random() * 14 });
     }
+    engineUpdate(me.speed, usingNitro, drifting, braking);
     if (usingNitro) {
       for (const s of [-1, 1]) for (const o of [0.20, 0.275]) spawnParticle({
         type: 'flame', x: W / 2 + s * carW * o, y: carY - H * 0.055,
@@ -549,6 +763,7 @@ function loop(t) {
       spawnFirework(W, H); spawnFirework(W, H); spawnFirework(W, H);
     }
   }
+  if (countdownOn) engineUpdate(28 + clamp((performance.now() - countdownStartAt) / (countdownTotal * 1000), 0, 1) * 55, false, false, false);
   // inclinação suave + vibração em alta velocidade
   const targetTilt = clamp(me.steerVel * 0.045, -0.085, 0.085);
   me.tilt = lerp(me.tilt, targetTilt, 0.16);
@@ -1280,6 +1495,7 @@ function draw(usingNitro) {
 
 function showResults(results) {
   racing = false; countdownOn = false;
+  engineStop(); setMusicMode('menu'); sfxFanfare(); setTimeout(sfxCoin, 650);
   const mine = results.find(r => r.id === myId);
   let prize = 0;
   if (mine) { prize = PRIZES[Math.min(mine.place, 8) - 1] || 80; save.coins += prize; persist(); }

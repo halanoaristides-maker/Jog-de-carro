@@ -1,39 +1,65 @@
 *{box-sizing:border-box;margin:0;padding:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-body{background:#0b0b18;color:#fff;min-height:100vh}
-header{display:flex;justify-content:space-between;align-items:center;padding:10px 16px;background:#12122b;border-bottom:2px solid #ff2e88}
-header h1{font-size:20px;letter-spacing:1px}header h1 span{color:#00e5ff}header h1 small{color:#ff2e88;font-size:12px}
-#wallet{background:#1d1d3d;padding:6px 14px;border-radius:20px;color:#ffd54a}
-main{display:flex;gap:12px;padding:12px;flex-wrap:wrap}
-#panel{width:340px;max-width:100%;display:flex;flex-direction:column;gap:12px}
-.card{background:#151532;border:1px solid #2a2a55;border-radius:14px;padding:14px}
-.card h2{font-size:16px;margin-bottom:8px}
-label{font-size:13px;color:#aab;display:block;margin:6px 0 4px}
-input,select{background:#0d0d22;border:1px solid #33336b;color:#fff;border-radius:8px;padding:10px;width:100%;font-size:15px}
-button{background:#23234d;color:#fff;border:1px solid #3a3a7d;border-radius:8px;padding:10px 14px;font-size:15px;cursor:pointer}
+body{background:#0b0b18;color:#fff;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;justify-content:space-between;align-items:center;padding:6px 14px;background:#12122b;border-bottom:2px solid #ff2e88;flex:none}
+header h1{font-size:clamp(16px,4.6vh,21px);letter-spacing:1px}header h1 span{color:#00e5ff}header h1 small{color:#ff2e88;font-size:12px}
+.headRight{display:flex;align-items:center;gap:8px}
+.soundBtn{background:#1d1d3d;border:1px solid #3a3a7d;color:#fff;border-radius:20px;width:38px;height:32px;font-size:16px;cursor:pointer;line-height:1}
+#wallet{background:#1d1d3d;padding:5px 13px;border-radius:20px;color:#ffd54a;font-size:15px}
+/* ===== layout TODO horizontal: garagem à esquerda, sala/chat no meio, prévia à direita ===== */
+main{flex:1;min-height:0;display:flex;gap:10px;padding:10px}
+#panel{flex:1.9;min-width:0;display:grid;gap:10px;grid-template-columns:minmax(250px,1.25fr) minmax(230px,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1.15fr);grid-template-areas:"garage menu" "garage chat"}
+#garageCard{grid-area:garage}
+#menuCard,#lobbyCard{grid-area:menu}
+#chatCard{grid-area:chat}
+#panel:has(#chatCard.hidden){grid-template-areas:"garage menu" "garage menu"}
+.card{background:#151532;border:1px solid #2a2a55;border-radius:14px;padding:11px 13px;min-height:0;overflow-y:auto;scrollbar-width:thin}
+.card h2{font-size:15px;margin-bottom:6px}
+label{font-size:12px;color:#aab;display:block;margin:4px 0 3px}
+input,select{background:#0d0d22;border:1px solid #33336b;color:#fff;border-radius:8px;padding:8px 10px;width:100%;font-size:15px}
+button{background:#23234d;color:#fff;border:1px solid #3a3a7d;border-radius:8px;padding:8px 13px;font-size:15px;cursor:pointer}
 button:active{transform:scale(.97)}
 button.primary{background:linear-gradient(90deg,#ff2e88,#ff7a00);border:none;font-weight:700;width:100%}
-button.ghost{background:transparent;width:100%;margin-top:8px}
-.row{display:flex;gap:8px;margin-top:8px}.row input{flex:1}
-.hint{font-size:12px;color:#99a;margin-top:8px;line-height:1.4}
+button.ghost{background:transparent;width:100%;margin-top:7px}
+.row{display:flex;gap:8px;margin-top:7px}.row input{flex:1;min-width:0}
+.hint{font-size:11.5px;color:#99a;margin-top:6px;line-height:1.35}
 .hidden{display:none!important}
-#players{list-style:none;margin:8px 0}
-#players li{padding:7px 10px;background:#1b1b3d;border-radius:8px;margin-bottom:6px;display:flex;justify-content:space-between}
+#players{list-style:none;margin:6px 0}
+#players li{padding:5px 9px;background:#1b1b3d;border-radius:8px;margin-bottom:5px;display:flex;justify-content:space-between;align-items:center;font-size:14px}
+.playerWho{display:flex;align-items:center;gap:8px;min-width:0}
+.playerWho small{display:block;color:#99a;font-size:10.5px;line-height:1.1}
+.playerCarIcon{width:52px;height:32px;object-fit:contain;flex:none}
 #roomCode{color:#00e5ff;letter-spacing:3px}
-#cars{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.car{border:2px solid #2a2a55;border-radius:10px;padding:10px;cursor:pointer;background:#101028}
+#cars{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.car{border:2px solid #2a2a55;border-radius:10px;padding:6px 8px;cursor:pointer;background:#101028;display:flex;align-items:center;gap:8px;min-width:0}
 .car.sel{border-color:#00e5ff}
-.car .swatch{height:26px;border-radius:6px;margin-bottom:6px}
-.car b{font-size:13px;display:block}.car small{color:#99a;font-size:11px}
-.car .price{color:#ffd54a;font-size:12px}
-#colors{display:flex;gap:8px;flex-wrap:wrap}
-.colorDot{width:32px;height:32px;border-radius:50%;cursor:pointer;border:3px solid transparent}
+.carIcon{width:66px;height:41px;object-fit:contain;flex:none}
+.carInfo{min-width:0}
+.car b{font-size:12.5px;display:block;line-height:1.15}.car small{color:#99a;font-size:10.5px;display:block}
+.car .price{color:#ffd54a;font-size:11.5px}
+#colors{display:flex;gap:7px;flex-wrap:wrap}
+.colorDot{width:27px;height:27px;border-radius:50%;cursor:pointer;border:3px solid transparent}
 .colorDot.sel{border-color:#fff}
-#chatLog{height:180px;overflow-y:auto;background:#0d0d22;border-radius:8px;padding:8px;font-size:13px;margin-top:8px}
-#chatLog div{margin-bottom:5px;word-wrap:break-word}
+#chatCard{display:flex;flex-direction:column;overflow:hidden}
+#chatLog{flex:1;min-height:34px;overflow-y:auto;background:#0d0d22;border-radius:8px;padding:7px 8px;font-size:13px;margin-top:7px}
+#chatLog div{margin-bottom:4px;word-wrap:break-word}
 #chatLog .sys{color:#8ab;font-style:italic}
 #chatLog .dm{color:#ffd54a}
-#gameWrap{flex:1;min-width:300px;position:relative}
-#game{width:100%;aspect-ratio:16/9;background:#87c5ea;border-radius:14px;border:1px solid #2a2a55;display:block}
+#gameWrap{flex:1.15;min-width:0;position:relative}
+#game{width:100%;height:100%;background:#87c5ea;border-radius:14px;border:1px solid #2a2a55;display:block}
+/* celular deitado (altura baixa): compacta pra caber sem rolagem feia */
+@media (max-height:500px){
+  header{padding:4px 12px}header h1{font-size:16px}
+  main{gap:8px;padding:8px}#panel{gap:8px}
+  .card{padding:8px 10px;border-radius:11px}.card h2{font-size:13.5px;margin-bottom:4px}
+  input,select,button{padding:6px 9px;font-size:13.5px}
+  .hint{display:none}#connStatus,#installHint{display:block}
+  .car{padding:4px 6px;gap:6px}.carIcon{width:54px;height:33px}.car b{font-size:11.5px}
+  .colorDot{width:23px;height:23px}
+  #players li{padding:3px 8px;font-size:13px}.playerCarIcon{width:44px;height:27px}
+  #chatLog{font-size:12px}
+}
+@media (max-width:760px){#gameWrap{display:none}#panel{flex:1}}
+body.racing #gameWrap{display:block}
 
 /* ===== modo corrida: tela cheia horizontal, canvas 100% sem margens ===== */
 body.racing{overflow:hidden;background:#000}
@@ -57,6 +83,7 @@ body.racing #game{width:100%;height:100%;aspect-ratio:auto;border:none;border-ra
 #hudSpeed{font-size:clamp(36px,8vh,62px);font-weight:900;line-height:.95;color:#fff;text-shadow:0 2px 0 #123,0 4px 14px rgba(0,0,0,.55);letter-spacing:-1px}
 #hudSpeed small{display:block;font-size:clamp(10px,2vh,14px);letter-spacing:3px;color:#cfe8ff;font-weight:800}
 #hudTime{margin-top:4px;display:inline-block;background:rgba(8,14,28,.55);border-radius:6px;padding:3px 9px;font-size:clamp(13px,2.6vh,19px);font-weight:800;color:#fff;font-variant-numeric:tabular-nums}
+.hudSound{pointer-events:auto;margin-top:8px;margin-right:6px;width:40px;height:36px;font-size:17px;background:rgba(8,14,28,.5);border:1px solid rgba(255,255,255,.45);border-radius:9px;color:#fff}
 #fsBtn{pointer-events:auto;margin-top:8px;width:40px;height:36px;font-size:18px;background:rgba(8,14,28,.5);border:1px solid rgba(255,255,255,.45);border-radius:9px;color:#fff}
 #nitroBar{position:absolute;top:calc(12px + env(safe-area-inset-top));left:50%;transform:translateX(-50%) skewX(-14deg);width:min(38vw,380px);display:flex;align-items:center;gap:8px}
 #nitroBar span{font-size:clamp(9px,1.8vh,12px);font-weight:900;letter-spacing:2px;color:#fff;text-shadow:0 1px 4px #000}
@@ -77,11 +104,15 @@ body.racing #game{width:100%;height:100%;aspect-ratio:auto;border:none;border-ra
 #btnNitro{background:rgba(255,46,136,.42)!important;border-color:rgba(255,160,205,.9)!important;width:clamp(88px,21vh,126px)!important;height:clamp(88px,21vh,126px)!important}
 #btnNitro.on{background:rgba(255,46,136,.75)!important}
 
-#results{position:absolute;inset:0;background:rgba(4,8,20,.78);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;border-radius:14px;font-size:18px;z-index:60}
+#results{position:fixed;inset:0;background:rgba(4,8,20,.82);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:clamp(15px,4.5vh,20px);z-index:80;padding:16px;text-align:center}
 #results h2{color:#ffd54a}
 
 /* ===== aviso girar (só durante a corrida, aparelho em pé) ===== */
 #rotate{display:none;position:absolute;inset:0;z-index:70;background:rgba(5,8,20,.72);color:#fff;text-align:center;align-items:center;justify-content:center;font-size:19px;line-height:1.5;padding:24px}
 #rotate b{font-size:26px}
 @media (orientation:portrait){body.racing #rotate{display:flex}}
-@media (orientation:portrait) and (max-width:700px){#panel{width:100%}}
+/* aviso de girar também no menu (aparelho em pé), com opção de continuar */
+#rotateMenu{display:none;position:fixed;inset:0;z-index:90;background:rgba(5,8,20,.88);color:#fff;text-align:center;align-items:center;justify-content:center;font-size:18px;line-height:1.55;padding:24px}
+#rotateMenu b{font-size:27px}
+#rotateMenu button{width:auto;margin-top:16px;padding:12px 22px}
+@media (orientation:portrait){body:not(.racing):not(.portrait-ok) #rotateMenu{display:flex}}

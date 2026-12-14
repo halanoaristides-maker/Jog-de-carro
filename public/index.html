@@ -19,7 +19,7 @@
 
 <header>
   <h1>🏎️ ASFALTO <span>NEON</span> <small>multiplayer</small></h1>
-  <div id="wallet">🪙 <b id="coins">0</b></div>
+  <div class="headRight"><button class="soundBtn" title="Som liga/desliga" aria-label="Som liga/desliga">🔊</button><div id="wallet">🪙 <b id="coins">0</b></div></div>
 </header>
 
 <main>
@@ -82,7 +82,7 @@
       <div id="hudRight">
         <div id="hudSpeed">0<small>KM/H</small></div>
         <div id="hudTime">00:00.00</div>
-        <button id="fsBtn" title="Tela cheia">⛶</button>
+        <button class="soundBtn hudSound" title="Som liga/desliga" aria-label="Som liga/desliga">🔊</button><button id="fsBtn" title="Tela cheia">⛶</button>
       </div>
       <div id="countdown" class="hidden">3</div>
     </div>
@@ -94,6 +94,7 @@
     <div id="results" class="hidden"></div>
   </section>
 </main>
+<div id="rotateMenu"><div>🔄<br><b>Gire o celular</b><br>o jogo é todo na horizontal, desde o menu<br><button id="portraitOk" class="primary">Continuar assim mesmo</button></div></div>
 <script src="game.js"></script>
 <script>
 // PWA: registra o service worker e oferece a instalação como app.
