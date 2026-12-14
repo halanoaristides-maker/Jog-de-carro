@@ -24,6 +24,8 @@ O menu é organizado em abas grandes, tudo na horizontal:
 
 **Som no iPhone:** a música e os efeitos agora são **arquivos de áudio de verdade** (`public/audio/*.mp3`, gerados por código) tocados como mídia — no iPhone isso funciona bem melhor que o som sintetizado ao vivo (WebAudio), que a chavinha de silencioso corta. Enquanto o navegador não liberar, aparece o aviso **"🔊 Toque para ativar o som"** no topo: basta tocar em qualquer lugar da tela.
 
+**Desempenho com som na corrida:** o caminho de áudio foi otimizado pra não travar no celular — o tom/volume do motor só é ajustado ~10× por segundo e apenas quando muda de verdade (antes era a cada frame), com `preservesPitch=false` (sem o processamento pesado de time-stretch do iPhone) e teto de tom menor; o chiado de drift só toca enquanto está derrapando (não fica decodificando mudo); efeitos têm cooldown pra não disparar repetido; e a música do menu pausa de verdade durante a partida. A corrida também ganhou HUD atualizado ~10×/s, menos partículas, gradientes/brilhos pré-renderizados ou em cache e **resolução adaptativa**: se o fps cair, o canvas reduz a resolução interna sozinho até o jogo voltar a ficar fluido.
+
 ## 🛒 Loja de moedas (pagamento em breve)
 
 A aba **🛒 Loja** já mostra os pacotes de moedas (1.000 por R$ 4,99 · 5.500 por R$ 19,99 · 15.000 por R$ 44,99 · 40.000 por R$ 99,99), o saldo atual e serve pra comprar os carros da garagem. **O pagamento ainda não está ativado**: tocar em "Comprar" só mostra o aviso de que falta conectar a conta de pagamentos — nenhuma compra é simulada e nenhuma moeda é creditada sem pagamento real confirmado. Nenhum dado de cartão é pedido dentro do jogo.
