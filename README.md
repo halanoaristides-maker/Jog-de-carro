@@ -13,6 +13,18 @@ Jogo de corrida arcade estilo Asphalt, **multiplayer de verdade**: você cria um
 
 O chat fica no painel: escolha **Grupo da sala** ou um piloto específico pra mandar DM.
 
+## 🏁 Corrida em tela cheia + visual novo
+
+Ao iniciar a contagem, o jogo entra em **tela cheia na horizontal** (canvas ocupando 100% da tela, sem margens nem barras) e tenta travar a orientação em paisagem. Se o celular estiver em pé, aparece o aviso **"Gire o celular"** sobre a corrida. A tela de início/lobby continua normal, e ao fim da corrida o jogo sai da tela cheia sozinho. Se o navegador bloquear a tela cheia automática (acontece com quem não é o dono da sala, por falta de toque recente), toque no botão **⛶** no canto da corrida. No iPhone, o Safari não tem tela cheia de elemento: o jogo usa a tela inteira via CSS e, instalado como app (PWA), abre sem barras do navegador.
+
+O visual da corrida foi refeito, todo desenhado por código (arte original, sem copiar nenhum jogo comercial):
+
+- **Cenário diurno:** céu com gradiente, sol, nuvens em parallax, montanhas com neve, castelo numa colina, helicóptero distante, árvores/pinheiros/postes/placas/pedras passando, guard-rails e uma ponte de treliça laranja sobre a pista de tempos em tempos.
+- **Pista:** asfalto com textura, zebras vermelhas/brancas, acostamento de terra, faixas tracejadas, reflexo de luz e curvas suaves; pórtico quadriculado e linha de chegada no fim.
+- **Supercarros detalhados** (pré-renderizados pra manter o desempenho): aerofólio, vidro com reflexo, lanternas de LED com brilho, difusor, escapamentos, rodas largas, faixa de corrida e reflexos na pintura — com variações de modelo/cor pros rivais e pro trânsito, inclinação nas trocas de faixa e vibração em alta velocidade.
+- **Efeitos:** chamas de nitro azul/rosa, fumaça no drift e na freada, poeira no acostamento, faíscas em batida e quase-batida (raspar num carro do trânsito dá bônus de nitro), linhas de velocidade e vinheta em alta velocidade.
+- **HUD estilo arcade:** posição grande (ex.: 3/8), % da distância, velocidade KM/H grande, cronômetro, barra de nitro no topo e ranking lateral discreto. Controles de toque grandes, redondos e translúcidos nos cantos inferiores.
+
 ## 📲 Instalar como app
 
 O jogo é um **PWA**: dá pra instalar no celular ou computador direto do navegador, sem loja de aplicativos. Ele ganha ícone na tela inicial, abre em tela cheia na horizontal e continua sendo o mesmo jogo multiplayer (precisa de internet pra jogar, como antes).
@@ -95,5 +107,6 @@ asfalto-neon-multiplayer/
 
 - As salas vivem na memória do servidor: se ele reiniciar, as salas somem (é só criar outra).
 - Não há anti-trapaça: a posição de cada jogador vem do próprio navegador dele. Pra jogar entre amigos, tudo bem.
-- Gráficos são pseudo-3D em canvas (estilo arcade), não 3D realista de console.
+- Gráficos são pseudo-3D em canvas 2D (estilo arcade, arte original desenhada por código), não 3D realista de console — a meta é lembrar o clima dos arcades de supercarro, sem copiar arte de nenhum jogo comercial.
+- A tela cheia automática pode ser bloqueada pelo navegador quando não houve toque recente (ex.: quem entrou na sala e o dono iniciou); nesse caso a corrida ocupa a tela inteira via CSS e o botão ⛶ ativa a tela cheia de verdade. No iPhone/Safari não existe tela cheia de elemento — instalar como app (PWA) resolve.
 - Sem login: trocar de navegador/aparelho zera moedas e garagem.
