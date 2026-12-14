@@ -63,7 +63,9 @@ body.racing #game{width:100%;height:100%;aspect-ratio:auto;border:none;border-ra
 #nitroTrack{flex:1;height:clamp(9px,1.9vh,14px);background:rgba(8,14,28,.55);border:1.5px solid rgba(255,255,255,.75);border-radius:4px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.4)}
 #nitroFill{height:100%;width:50%;background:repeating-linear-gradient(115deg,#00e5ff 0 14px,#35f0ff 14px 20px,#ff2e88 20px 34px);transition:width .12s linear}
 #nitroBar.full #nitroTrack{border-color:#ffd54a;box-shadow:0 0 16px #ffd54a}
-#countdown{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:clamp(80px,26vh,190px);font-weight:900;color:#fff;text-shadow:0 0 34px #ff2e88,0 6px 0 rgba(0,0,0,.35)}
+#countdown{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:clamp(80px,26vh,190px);font-weight:900;font-style:italic;color:#fff;text-shadow:0 0 34px #ff2e88,0 0 90px rgba(255,140,60,.8),0 6px 0 rgba(0,0,0,.35);pointer-events:none}
+#countdown.pop{animation:cdPop .92s cubic-bezier(.16,1.4,.3,1) both}
+@keyframes cdPop{0%{transform:scale(2.1) rotate(-4deg);opacity:0}22%{transform:scale(1) rotate(0);opacity:1}78%{transform:scale(.96);opacity:1}100%{transform:scale(.9);opacity:.25}}
 
 /* ===== controles de toque grandes e translúcidos ===== */
 #touch{position:absolute;left:0;right:0;bottom:calc(14px + env(safe-area-inset-bottom));display:flex;justify-content:space-between;align-items:flex-end;padding:0 calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left));pointer-events:none}
