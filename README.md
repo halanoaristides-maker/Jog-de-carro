@@ -8,14 +8,16 @@ Jogo de corrida arcade estilo Asphalt, **multiplayer de verdade**: você cria um
 2. **Criar sala** → aparece um código de 5 letras. Mande pros amigos.
 3. Amigos abrem o mesmo link, digitam o código e **Entrar na sala** (até 8 pilotos).
 4. O dono da sala clica em **Iniciar corrida**. Contagem 3, 2, 1… VAI!
-5. Controles: no celular, botões na tela (◀ ▶, FREIO, NITRO) — jogue na horizontal. No computador: setas ou A/D pra dirigir, **espaço** pro nitro, seta pra baixo ou S pra frear.
+5. Controles: no celular, botões na tela (◀ ▶, FREIO, NITRO) — o jogo inteiro é na horizontal, desde o menu. No computador: setas ou A/D pra dirigir, **espaço** pro nitro, seta pra baixo ou S pra frear. Som no botão **🔊/🔇**.
 6. Ao terminar, você ganha moedas conforme a posição (1º = 800 … 8º = 80) e pode comprar carros melhores na garagem. Moedas, carros e cor ficam salvos no seu navegador.
 
 O chat fica no painel: escolha **Grupo da sala** ou um piloto específico pra mandar DM.
 
-## 🏁 Corrida em tela cheia + visual novo
+## 📱 Jogo todo na horizontal + som
 
-Ao iniciar a contagem, o jogo entra em **tela cheia na horizontal** (canvas ocupando 100% da tela, sem margens nem barras) e tenta travar a orientação em paisagem. Se o celular estiver em pé, aparece o aviso **"Gire o celular"** sobre a corrida. A tela de início/lobby continua normal, e ao fim da corrida o jogo sai da tela cheia sozinho. Se o navegador bloquear a tela cheia automática (acontece com quem não é o dono da sala, por falta de toque recente), toque no botão **⛶** no canto da corrida. No iPhone, o Safari não tem tela cheia de elemento: o jogo usa a tela inteira via CSS e, instalado como app (PWA), abre sem barras do navegador.
+O jogo agora é **totalmente na horizontal, desde a tela de início**: menu, lobby, garagem, chat e resultados foram adaptados ao formato paisagem em colunas (garagem à esquerda com o **ícone de cada carro ao lado do nome**, na cor escolhida; criar/entrar na sala e chat no meio; prévia da pista à direita). No lobby, cada piloto aparece com o **mini ícone do carro dele**. No primeiro toque no celular, o jogo já tenta entrar em **tela cheia e travar a orientação na horizontal**; se o aparelho estiver em pé, aparece o aviso **"Gire o celular"** também no menu (com opção de continuar assim mesmo). No computador, o layout aproveita a largura da janela sem forçar tela cheia.
+
+**Som 100% sintetizado por código** (nenhum arquivo de música/efeito com direitos autorais): **música temática original** estilo corrida arcade (batida eletrônica a 124 BPM) tocando no menu/lobby/garagem, que abaixa e some durante a corrida — quando assume o **motor que sobe de tom com a velocidade**, **nitro**, **chiado de drift**, **batida**, **quase-batida**, contagem 3-2-1-VAI, fanfarra e moedas na chegada e cliques nos botões. A música volta nos resultados e no menu. O botão **🔊/🔇** (no topo do menu e no HUD da corrida) liga/desliga tudo e a preferência fica salva. Como os navegadores exigem, o áudio só começa **depois do primeiro toque/clique** na tela.
 
 O visual da corrida foi refeito, todo desenhado por código (arte original, sem copiar nenhum jogo comercial). O mapa atual é uma **cidade europeia ao entardecer**, inspirada no clima dos vídeos de gameplay que serviram de referência:
 
