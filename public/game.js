@@ -201,9 +201,12 @@ const canvas = $('game'), ctx = canvas.getContext('2d');
 // Desempenho: DPR com teto menor no celular e escala adaptativa — se o fps
 // cair durante a corrida, a resolução interna do canvas diminui sozinha
 // (o tamanho na tela continua o mesmo) até o jogo voltar a ficar fluido.
-let perfScale = 1, frameEmaMs = 16, frameCount = 0;
+const isCoarse = () => matchMedia('(pointer:coarse)').matches;
+// Qualidade adaptativa: no celular começa em qualidade MÉDIA (DPR ≤1.25 e
+// escala 0.85) pra largar fluida; se sobrar fps ela sobe, se travar cai rápido.
+let perfScale = isCoarse() ? 0.85 : 1, frameEmaMs = 16, frameCount = 0, goodFrames = 0;
 function resize() {
-  const cap = matchMedia('(pointer:coarse)').matches ? 1.5 : 2;
+  const cap = isCoarse() ? 1.25 : 2;
   const dpr = Math.min(cap, devicePixelRatio || 1) * perfScale;
   const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
@@ -475,13 +478,42 @@ function fillCarIcons() {
     img.src = carIconURL(img.dataset.iconCar, img.dataset.iconColor || save.color);
   });
 }
-function drawCarSprite(x, yGround, w, color, variant, tilt, label, labelColor) {
-  const img = carSprite(color, variant);
+const scaledSpriteCache = new Map();
+function scaledSprite(img, key, targetW) { // versão do sprite já no tamanho de uso (bucket)
+  const bucket = Math.max(64, Math.round(targetW / 64) * 64);
+  if (bucket >= img.width) return img;
+  const k = key + '|' + bucket;
+  let c = scaledSpriteCache.get(k);
+  if (!c) {
+    if (scaledSpriteCache.size > 90) scaledSpriteCache.clear();
+    c = document.createElement('canvas');
+    c.width = bucket; c.height = Math.max(8, Math.round(bucket * img.height / img.width));
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    scaledSpriteCache.set(k, c);
+  }
+  return c;
+}
+function drawCarSprite(x, yGround, w, color, variant, tilt, label, labelColor, steer) {
+  const img = scaledSprite(carSprite(color, variant), color + '|' + variant, w);
   const h = w * img.height / img.width;
+  // sombra projetada no chão (volume/ancoragem 3D, uma elipse barata)
+  ctx.fillStyle = 'rgba(5,5,18,.38)';
+  ctx.beginPath(); ctx.ellipse(x + w * 0.03, yGround + h * 0.015, w * 0.47, h * 0.085, 0, 0, 7); ctx.fill();
   ctx.save();
   ctx.translate(x, yGround);
-  if (tilt) ctx.rotate(tilt);
+  if (tilt) ctx.rotate(tilt); // rolagem da carroceria nas curvas/trocas de faixa
   ctx.drawImage(img, -w / 2, -h * 0.94, w, h);
+  if (steer) { // rodas virando visualmente (só o carro do jogador)
+    ctx.fillStyle = '#0a0a0e';
+    for (const sd of [-1, 1]) {
+      ctx.save();
+      ctx.translate(sd * w * 0.40, -h * 0.10); ctx.rotate(steer * 0.55);
+      ctx.beginPath(); ctx.roundRect(-w * 0.045, -h * 0.13, w * 0.09, h * 0.26, w * 0.035); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,.20)'; ctx.fillRect(-w * 0.045, -h * 0.13, w * 0.02, h * 0.26);
+      ctx.fillStyle = '#0a0a0e';
+      ctx.restore();
+    }
+  }
   ctx.restore();
   if (label) {
     ctx.font = `800 ${clamp(w * 0.13, 11, 26)}px system-ui`;
@@ -574,7 +606,7 @@ const AudioSys = {
   mode: 'menu', unlocked: false, wantEngine: false, lastCrashAt: 0, wasNitro: false,
   els: {}, pools: {},
   // cache do último estado aplicado (evita mexer no <audio> a cada frame)
-  lastAudioAt: 0, lastRate: -1, lastEngVol: -1, lastDriftVol: -1, driftWanted: false,
+  lastAudioAt: 0, lastRate: -1, lastEngVol: -1, lastDriftAt: 0,
   lastNitroAt: 0, lastWhooshAt: 0,
 };
 function makeAudio(src, { loop = false, volume = 1 } = {}) {
@@ -591,10 +623,11 @@ function audioInit() {
   if (AudioSys.els.menu) return;
   AudioSys.els.menu = makeAudio('audio/menu.mp3', { loop: true, volume: 0.55 });
   AudioSys.els.engine = makeAudio('audio/engine.mp3', { loop: true, volume: 0 });
-  AudioSys.els.drift = makeAudio('audio/drift.mp3', { loop: true, volume: 0 });
+  // SEM loop de drift: um único loop (o motor) durante a corrida. O chiado de
+  // pneu virou efeito curto com cooldown grande (pool de 1 elemento, abaixo).
   // pool de elementos por efeito: permite sons sobrepostos sem cortar o anterior
-  for (const name of ['click', 'coin', 'beep', 'beep-final', 'nitro', 'whoosh', 'crash', 'fanfare']) {
-    AudioSys.pools[name] = [0, 1].map(() => makeAudio(`audio/${name}.mp3`, { volume: 0.9 })); // pool pequeno e reutilizado
+  for (const name of ['click', 'coin', 'beep', 'beep-final', 'nitro', 'whoosh', 'crash', 'fanfare', 'drift']) {
+    AudioSys.pools[name] = [makeAudio(`audio/${name}.mp3`, { volume: 0.9 })]; // 1 elemento por efeito: mínimo de decodificadores
     AudioSys.pools[name].idx = 0;
   }
 }
@@ -643,21 +676,22 @@ function playSfx(name, volume = 0.9) {
   if (!save.sound) return;
   audioInit();
   const pool = AudioSys.pools[name]; if (!pool) return;
-  const el = pool[pool.idx++ % pool.length];
+  const el = pool[0];
+  if (!el.paused) return; // já tocando: não rebobina nem empilha (play/pause frequente trava no iOS)
   if (Math.abs(el.volume - volume) > 0.01) el.volume = volume;
-  if (!el.paused) { try { el.currentTime = 0; } catch (e) {} } // rebobina só se estava tocando
+  try { el.currentTime = 0; } catch (e) {}
   tryPlay(el);
 }
 function sfxClick() { playSfx('click', 0.6); }
 function sfxCoin() { playSfx('coin', 0.8); }
 function sfxCrash() {
   const now = performance.now();
-  if (now - AudioSys.lastCrashAt < 280) return;
+  if (now - AudioSys.lastCrashAt < 650) return;
   AudioSys.lastCrashAt = now;
   playSfx('crash', 1);
 }
-function sfxWhoosh() { const n = performance.now(); if (n - AudioSys.lastWhooshAt < 450) return; AudioSys.lastWhooshAt = n; playSfx('whoosh', 0.8); }
-function sfxNitro() { const n = performance.now(); if (n - AudioSys.lastNitroAt < 800) return; AudioSys.lastNitroAt = n; playSfx('nitro', 0.95); }
+function sfxWhoosh() { const n = performance.now(); if (n - AudioSys.lastWhooshAt < 950) return; AudioSys.lastWhooshAt = n; playSfx('whoosh', 0.8); }
+function sfxNitro() { const n = performance.now(); if (n - AudioSys.lastNitroAt < 1500) return; AudioSys.lastNitroAt = n; playSfx('nitro', 0.95); }
 function sfxBeep(final) { playSfx(final ? 'beep-final' : 'beep', 0.9); }
 function sfxFanfare() { playSfx('fanfare', 0.95); }
 // --- música do menu: arquivo em loop; some na corrida (motor assume) ---
@@ -687,40 +721,34 @@ function engineStart() {
   audioInit();
   if (!save.sound || !AudioSys.unlocked) return; // entra assim que o som liberar
   if (AudioSys.els.engine.paused) tryPlay(AudioSys.els.engine);
-  // drift NÃO liga aqui: só toca quando realmente está derrapando (ver engineUpdate)
+  // drift não tem loop: é efeito curto com cooldown (ver engineUpdate)
 }
 function engineUpdate(speed, nitroOn, drifting, braking) {
   if (nitroOn && !AudioSys.wasNitro) sfxNitro(); // borda do nitro: checagem barata, sem throttle
   AudioSys.wasNitro = !!nitroOn;
   if (!save.sound || !AudioSys.unlocked || !AudioSys.els.engine) return;
-  // Throttle: mexer em playbackRate/volume do <audio> a cada frame (60x/s)
-  // fazia o iPhone reamostrar o som sem parar e travava a corrida.
-  // Agora atualiza no máximo ~10x/s e só quando o valor muda de verdade.
+  // Throttle agressivo: no máximo ~4 ajustes/s no <audio> do motor, em
+  // degraus grandes (tom 0.08, volume 0.1). Mexer em playbackRate/volume a
+  // cada frame fazia o iPhone reamostrar o som sem parar e travar a corrida.
   const now = performance.now();
-  if (now - AudioSys.lastAudioAt < 100) return;
+  if (now - AudioSys.lastAudioAt < 250) return;
   AudioSys.lastAudioAt = now;
-  const eng = AudioSys.els.engine, dr = AudioSys.els.drift;
-  // tom do motor sobe com a velocidade, em degraus de 0.04 e com teto menor
-  const rate = Math.round(Math.min(1.85, 0.65 + speed / 260 + (nitroOn ? 0.12 : 0)) / 0.04) * 0.04;
-  if (Math.abs(rate - AudioSys.lastRate) >= 0.039) { eng.playbackRate = rate; AudioSys.lastRate = rate; }
-  const engVol = (racing || countdownOn) ? Math.round(Math.min(0.8, 0.4 + speed / 750) / 0.05) * 0.05 : 0;
-  if (Math.abs(engVol - AudioSys.lastEngVol) >= 0.049) { eng.volume = engVol; AudioSys.lastEngVol = engVol; }
-  // drift: liga/desliga só nas transições (nada de decodificar mudo o tempo todo)
-  const wantDrift = !!(drifting || (braking && speed > 90));
-  if (wantDrift !== AudioSys.driftWanted) {
-    AudioSys.driftWanted = wantDrift;
-    if (wantDrift) { dr.volume = 0.45; AudioSys.lastDriftVol = 0.45; if (dr.paused) tryPlay(dr); }
-    else if (!dr.paused) dr.pause();
+  const eng = AudioSys.els.engine;
+  const rate = Math.round(Math.min(1.8, 0.65 + speed / 270 + (nitroOn ? 0.12 : 0)) / 0.08) * 0.08;
+  if (Math.abs(rate - AudioSys.lastRate) >= 0.079) { eng.playbackRate = rate; AudioSys.lastRate = rate; }
+  const engVol = (racing || countdownOn) ? Math.round(Math.min(0.75, 0.4 + speed / 800) / 0.1) * 0.1 : 0;
+  if (Math.abs(engVol - AudioSys.lastEngVol) >= 0.099) { eng.volume = engVol; AudioSys.lastEngVol = engVol; }
+  // drift: efeito CURTO com cooldown de 1,4s (sem loop separado decodificando)
+  if ((drifting || (braking && speed > 110)) && now - AudioSys.lastDriftAt > 1400) {
+    AudioSys.lastDriftAt = now; playSfx('drift', 0.32);
   }
 }
 function engineStop() {
   AudioSys.wantEngine = false;
   AudioSys.wasNitro = false;
-  AudioSys.driftWanted = false;
-  AudioSys.lastRate = AudioSys.lastEngVol = AudioSys.lastDriftVol = -1;
+  AudioSys.lastRate = AudioSys.lastEngVol = -1;
   if (!AudioSys.els.engine) return;
   if (!AudioSys.els.engine.paused) AudioSys.els.engine.pause();
-  if (!AudioSys.els.drift.paused) AudioSys.els.drift.pause();
 }
 // botão de som (menu + HUD): controla TODOS os elementos de áudio
 function refreshSoundBtns() { document.querySelectorAll('.soundBtn').forEach(b => b.textContent = save.sound ? '🔊' : '🔇'); refreshSoundHint(); }
@@ -769,7 +797,7 @@ function startCountdown(sec) {
     passed: false,
   }));
   popups.length = 0; lastPlace = 1; coolShown = false; lastFireworkAt = 0;
-  perfScale = 1; frameEmaMs = 16; frameCount = 0;
+  perfScale = isCoarse() ? 0.85 : 1; frameEmaMs = 16; frameCount = 0; goodFrames = 0;
   enterRaceMode();
   setMusicMode('race'); engineStart();
   countdownOn = true; countdownStartAt = performance.now(); countdownTotal = sec;
@@ -795,7 +823,7 @@ function fmtTime(ms) {
 
 const hudEls = { pos: $('hudPos'), dist: $('hudDist'), speed: $('hudSpeed'), time: $('hudTime'), nitroFill: $('nitroFill'), nitroBar: $('nitroBar'), ranking: $('ranking') };
 const hudCache = {}; let lastHudAt = 0;
-function spawnParticle(p) { if (particles.length < 220) particles.push(p); }
+function spawnParticle(p) { if (particles.length < 120) particles.push(p); }
 function burstSparks(x, y, n) {
   for (let i = 0; i < n; i++) spawnParticle({
     type: 'spark', x, y,
@@ -809,8 +837,10 @@ function loop(t) {
   const dt = Math.min(0.05, rawMs / 1000 || 0.016); lastT = t; // dt com teto: não espirala
   frameCount++;
   if (rawMs > 0 && rawMs < 250) frameEmaMs = frameEmaMs * 0.95 + rawMs * 0.05;
-  if (racing && frameCount % 90 === 0 && frameEmaMs > 24 && perfScale > 0.55) {
-    perfScale = Math.max(0.55, perfScale - 0.15); resize(); // fps caiu: reduz a resolução interna
+  if ((racing || countdownOn) && frameCount % 30 === 0) {
+    if (frameEmaMs > 21 && perfScale > 0.5) { perfScale = Math.max(0.5, perfScale - 0.14); goodFrames = 0; resize(); }
+    else if (frameEmaMs < 15.5 && perfScale < 1) { if (++goodFrames >= 4) { perfScale = Math.min(1, perfScale + 0.07); goodFrames = 0; resize(); } }
+    else goodFrames = 0;
   }
   const car = CARS.find(c => c.id === save.car);
   const W = canvas.width, H = canvas.height;
@@ -831,14 +861,14 @@ function loop(t) {
     for (const tr of traffic) {
       const d = tr.at - me.progress;
       if (d > 0 && d < 9 && Math.abs(tr.lane - me.lane) < 0.42) {
-        if (me.speed > tr.speed + 25) { sfxCrash(); shake = Math.min(1, shake + 0.55); burstSparks(W / 2 + (tr.lane - me.lane) * W * 0.12, H * 0.84, 22); }
+        if (me.speed > tr.speed + 25) { sfxCrash(); shake = Math.min(1, shake + 0.55); burstSparks(W / 2 + (tr.lane - me.lane) * W * 0.12, H * 0.84, 12); }
         me.speed = Math.min(me.speed, tr.speed); me.nitro = Math.min(100, me.nitro + 6);
       }
       if (!tr.passed && d < 0 && d > -14) {
         tr.passed = true;
         if (Math.abs(tr.lane - me.lane) < 0.85 && me.speed > 130) { // raspou: bônus de nitro + faíscas
           me.nitro = Math.min(100, me.nitro + 7);
-          burstSparks(W / 2 + Math.sign(tr.lane - me.lane || 1) * W * 0.10, H * 0.86, 18);
+          burstSparks(W / 2 + Math.sign(tr.lane - me.lane || 1) * W * 0.10, H * 0.86, 10);
           spawnParticle({ type: 'ring', x: W / 2, y: H * 0.80, vx: 0, vy: -40, life: 0.45, t: 0, size: W * 0.06 });
           spawnPopup('QUASE! +NITRO', '#00e5ff'); sfxWhoosh();
         }
@@ -846,11 +876,11 @@ function loop(t) {
       if (d < -30) { tr.at = me.progress + 900 + Math.random() * 600; tr.lane = (Math.random() * 2 - 1) * 1.1; tr.passed = false; }
     }
     // partículas do meu carro: fumaça (drift/freio), poeira, chamas de nitro
-    const carW = W * 0.205, carY = H * 0.965;
+    const carW = W * 0.245, carY = H * 0.985;
     const drifting = Math.abs(me.steerVel) > 1.15 && me.speed > 120;
     if (drifting && !wasDrifting) spawnPopup('DRIFT!', '#ff2e88');
     wasDrifting = drifting;
-    if ((drifting || (braking && me.speed > 90)) && Math.random() < 0.55) {
+    if ((drifting || (braking && me.speed > 90)) && Math.random() < 0.34) {
       for (const s of [-1, 1]) {
         spawnParticle({
           type: 'smoke', x: W / 2 + s * carW * 0.40, y: carY - H * 0.015,
@@ -867,13 +897,13 @@ function loop(t) {
     const placeNow = myPlace();
     if (placeNow < lastPlace && raceElapsed > 2500) spawnPopup(placeNow === 1 ? 'LÍDER! 👑' : 'ULTRAPASSOU!', '#76ff03');
     lastPlace = placeNow;
-    if (Math.abs(me.lane) > 1.28 && me.speed > 80 && Math.random() < 0.4) { // acostamento: poeira
+    if (Math.abs(me.lane) > 1.28 && me.speed > 80 && Math.random() < 0.22) { // acostamento: poeira
       spawnParticle({ type: 'dust', x: W / 2 + (Math.random() * 2 - 1) * carW * 0.42, y: carY,
         vx: (Math.random() * 2 - 1) * 60, vy: -30 - Math.random() * 60,
         life: 0.5 + Math.random() * 0.4, t: 0, size: 8 + Math.random() * 14 });
     }
     engineUpdate(me.speed, usingNitro, drifting, braking);
-    if (usingNitro && (frameCount & 1) === 0) { // chamas em frames alternados: metade das partículas
+    if (usingNitro && (frameCount % 3) === 0) { // chamas a cada 3 frames: bem menos partículas
       for (const s of [-1, 1]) for (const o of [0.20, 0.275]) spawnParticle({
         type: 'flame', x: W / 2 + s * carW * o, y: carY - H * 0.055,
         vx: (Math.random() * 2 - 1) * 22, vy: 320 + Math.random() * 260,
@@ -895,12 +925,7 @@ function loop(t) {
   fovKick = lerp(fovKick, usingNitro ? 1 : 0, 0.07);
   shake = Math.max(0, shake - dt * 2.6);
   for (let i = popups.length - 1; i >= 0; i--) { popups[i].t += dt; if (popups[i].t >= popups[i].life) popups.splice(i, 1); }
-  // fogos durante trechos da corrida e perto da chegada
-  if ((racing || countdownOn) && performance.now() - lastFireworkAt > (raceLength - me.progress < 450 ? 900 : 5200)) {
-    lastFireworkAt = performance.now();
-    spawnFirework(W, H);
-    if (raceLength - me.progress < 450) spawnFirework(W, H);
-  }
+  // fogos só na chegada (durante a corrida custavam fps à toa)
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i]; p.t += dt;
     if (p.t >= p.life) { particles.splice(i, 1); continue; }
@@ -911,8 +936,8 @@ function loop(t) {
     if (p.type === 'smoke' || p.type === 'dust') { p.size += 46 * dt; p.vy -= 26 * dt; }
   }
   draw(usingNitro);
-  // HUD a ~10x/s (reconstruir innerHTML a cada frame forçava layout no celular)
-  if (t - lastHudAt >= 100) {
+  // HUD a 5x/s (reconstruir innerHTML a cada frame forçava layout no celular)
+  if (t - lastHudAt >= 200) {
     lastHudAt = t;
     const posHtml = `${myPlace()}<small>/${rivals.size + 1}</small>`;
     if (hudCache.pos !== posHtml) { hudEls.pos.innerHTML = posHtml; hudCache.pos = posHtml; }
@@ -925,10 +950,13 @@ function loop(t) {
     if (hudCache.time !== timeTxt) { hudEls.time.textContent = timeTxt; hudCache.time = timeTxt; }
     hudEls.nitroFill.style.width = me.nitro + '%';
     hudEls.nitroBar.classList.toggle('full', me.nitro > 92);
-    const rows = [{ name: save.name || 'Você', progress: me.progress, me: true }, ...[...rivals.values()].map(r => ({ name: r.name, progress: r.progress }))]
-      .sort((a, b) => b.progress - a.progress)
-      .map((r, i) => `<div class="${r.me ? 'meRow' : ''}">${i + 1}º ${esc(r.name)}${r.me ? ' ⭐' : ''} · ${Math.floor(r.progress)}m</div>`).join('');
-    if (hudCache.rows !== rows) { hudEls.ranking.innerHTML = rows; hudCache.rows = rows; }
+    if (t - (hudCache.rowsAt || 0) >= 1000) { // ranking 1x/s: sem alocar array/string à toa
+      hudCache.rowsAt = t;
+      const rows = [{ name: save.name || 'Você', progress: me.progress, me: true }, ...[...rivals.values()].map(r => ({ name: r.name, progress: r.progress }))]
+        .sort((a, b) => b.progress - a.progress)
+        .map((r, i) => `<div class="${r.me ? 'meRow' : ''}">${i + 1}º ${esc(r.name)}${r.me ? ' ⭐' : ''} · ${Math.floor(r.progress)}m</div>`).join('');
+      if (hudCache.rows !== rows) { hudEls.ranking.innerHTML = rows; hudCache.rows = rows; }
+    }
   }
   if (racing || countdownOn) requestAnimationFrame(loop);
 }
@@ -1106,8 +1134,8 @@ const FIREWORK_COLORS = ['#ffd54a', '#ff2e88', '#00e5ff', '#76ff03', '#e040fb', 
 function spawnFirework(W, H) {
   const x = W * (0.14 + Math.random() * 0.72), y = H * (0.07 + Math.random() * 0.20);
   const color = FIREWORK_COLORS[Math.floor(Math.random() * FIREWORK_COLORS.length)];
-  for (let i = 0; i < 24; i++) {
-    const ang = i / 24 * Math.PI * 2 + Math.random() * 0.12;
+  for (let i = 0; i < 18; i++) {
+    const ang = i / 18 * Math.PI * 2 + Math.random() * 0.12;
     const sp = (0.55 + Math.random() * 0.5) * H * 0.30;
     spawnParticle({ type: 'firework', x, y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp,
       life: 0.9 + Math.random() * 0.7, t: 0, size: 2 + Math.random() * 2.4, color });
@@ -1222,16 +1250,35 @@ function drawBridge(cx, y, half, s) {
   ctx.restore();
 }
 
+const _ga = {}, _gb = {}, _pr = {}, _pa = {}, _pb = {}, _top = {}, _bot = {};
+const drawables = [], drawablePool = [];
+function pushDrawable(kind, dist, extra) {
+  let d = drawablePool[drawables.length];
+  if (!d) { d = {}; drawablePool.push(d); }
+  d.kind = kind; d.dist = dist; d.side = 0; d.seg = 0; d.lane = 0;
+  d.color = null; d.variant = 0; d.label = null; d.rival = null;
+  if (extra) Object.assign(d, extra);
+  drawables.push(d);
+}
 function draw(usingNitro) {
   const costa = currentMap === 'costa';
   const W = canvas.width, H = canvas.height;
   if (!W || !H) return;
-  const horizon = H * 0.405;
+  const speedK = clamp(me.speed / 320, 0, 1);
+  // relevo: o horizonte sobe/desce com as colinas da pista
+  const hill = Math.sin(me.progress / 520) * H * 0.030 + Math.sin(me.progress / 211 + 1.7) * H * 0.010;
+  const horizon = H * 0.365 + hill; // câmera mais baixa e perto do carro = mais 3D
   const curve = Math.sin(me.progress / 380) * W * 0.125 + Math.sin(me.progress / 910 + 1.3) * W * 0.045;
   const shX = shake ? (Math.random() * 2 - 1) * shake * 9 : 0;
   const shY = shake ? (Math.random() * 2 - 1) * shake * 6 : 0;
   ctx.save();
-  ctx.translate(shX, shY);
+  // balanço lateral da câmera + inclinação da pista (banking) nas curvas
+  const bank = clamp(me.tilt * 0.38 + Math.cos(me.progress / 380) * 0.014 * speedK, -0.04, 0.04);
+  const swayX = shX - me.steerVel * W * 0.010 - me.lane * W * 0.005;
+  const bobY = shY + Math.sin(me.progress * 2.1) * speedK * H * 0.0022;
+  ctx.translate(W / 2 + swayX, H * 0.92 + bobY);
+  ctx.rotate(bank);
+  ctx.translate(-W / 2, -H * 0.92);
   // intro cinematográfica: câmera baixa sobre o asfalto → zoom no carro (sincronizada com a contagem)
   let introK = 1;
   if (countdownOn) {
@@ -1252,16 +1299,16 @@ function draw(usingNitro) {
     }
     return g2;
   });
-  ctx.fillStyle = grad; ctx.fillRect(-12, -12, W + 24, horizon + 14);
+  ctx.fillStyle = grad; ctx.fillRect(-48, -48, W + 96, horizon + 14);
   // sol com glow
   const sunX = W * 0.72 - curve * 0.25, sunY = costa ? horizon * 0.30 : horizon * 0.82;
-  grad = ctx.createRadialGradient(sunX, sunY, 4, sunX, sunY, H * 0.30);
-  grad.addColorStop(0, 'rgba(255,252,220,.95)'); grad.addColorStop(0.18, 'rgba(255,240,180,.55)'); grad.addColorStop(1, 'rgba(255,240,180,0)');
-  ctx.fillStyle = grad; ctx.fillRect(sunX - H * 0.3, sunY - H * 0.3, H * 0.6, H * 0.6);
+  ctx.globalAlpha = 0.95;
+  ctx.drawImage(glowSprite, sunX - H * 0.30, sunY - H * 0.30, H * 0.60, H * 0.60); // glow pré-renderizado
+  ctx.globalAlpha = 1;
   ctx.fillStyle = '#fffbe8';
   ctx.beginPath(); ctx.arc(sunX, sunY, H * 0.038, 0, 7); ctx.fill();
   // nuvens em parallax
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 6; i++) {
     const speed = 0.000012 * (1 + (i % 3));
     let fx = (hash(i * 13 + 2) * 1.35 - me.progress * speed) % 1.35;
     if (fx < 0) fx += 1.35;
@@ -1270,13 +1317,25 @@ function draw(usingNitro) {
     ctx.drawImage(cloudSprite, fx * W - cw * 0.6 - curve * 0.12 * (i % 3), horizon * (0.05 + hash(i * 11) * 0.42), cw, ch);
   }
   ctx.globalAlpha = 1;
+  // montanhas em 2 camadas de parallax (profundidade atrás da cidade/praia)
+  for (const layer of [{ f: 0.10, amp: 0.30, a: 0.35 }, { f: 0.22, amp: 0.20, a: 0.55 }]) {
+    ctx.fillStyle = costa ? `rgba(46,125,50,${layer.a})` : `rgba(58,44,92,${layer.a})`;
+    ctx.beginPath(); ctx.moveTo(-48, horizon);
+    const step = W / 7, offM = (me.progress * layer.f) % step, seg0 = Math.floor(me.progress * layer.f / step);
+    for (let i = 0; i <= 8; i++) {
+      const px = -48 + i * step - offM;
+      const py = horizon - horizon * layer.amp * (0.45 + hash(seg0 + i * 3 + layer.f * 100) * 0.75);
+      ctx.lineTo(px, py); ctx.lineTo(px + step / 2, horizon - horizon * layer.amp * 0.28);
+    }
+    ctx.lineTo(W + 48, horizon); ctx.closePath(); ctx.fill();
+  }
   if (costa) {
     // mar azul com brilho + montanhas verdes ao fundo
     grad = cachedGrad(`sea|${H}`, () => { const g2 = ctx.createLinearGradient(0, horizon * 0.86, 0, horizon);
       g2.addColorStop(0, '#4fc3f7'); g2.addColorStop(1, '#0288d1'); return g2; });
-    ctx.fillStyle = grad; ctx.fillRect(-12, horizon * 0.86, W + 24, horizon * 0.14 + 2);
+    ctx.fillStyle = grad; ctx.fillRect(-48, horizon * 0.86, W + 96, horizon * 0.14 + 2);
     ctx.fillStyle = 'rgba(255,255,255,.5)';
-    for (let i = 0; i < 14; i++) ctx.fillRect(hash(i * 7 + Math.floor(me.progress / 60)) * W, horizon * (0.88 + hash(i * 3) * 0.10), W * 0.03, 2);
+    for (let i = 0; i < 8; i++) ctx.fillRect(hash(i * 7 + Math.floor(me.progress / 60)) * W, horizon * (0.88 + hash(i * 3) * 0.10), W * 0.03, 2);
     for (const [fx, fh, col] of [[0.08, 0.34, '#66bb6a'], [0.30, 0.46, '#43a047'], [0.82, 0.40, '#558b2f'], [0.98, 0.30, '#66bb6a']]) {
       ctx.fillStyle = col; ctx.beginPath();
       const mx = W * fx - curve * 0.3;
@@ -1291,44 +1350,63 @@ function draw(usingNitro) {
     else { g2.addColorStop(0, '#8a6a72'); g2.addColorStop(0.35, '#6b5266'); g2.addColorStop(1, '#3d3249'); }
     return g2;
   });
-  ctx.fillStyle = grad; ctx.fillRect(-12, horizon, W + 24, H - horizon + 12);
+  ctx.fillStyle = grad; ctx.fillRect(-48, horizon, W + 96, H - horizon + 12);
   // faixas do campo em movimento (sensação de velocidade)
-  for (let i = 0; i < 12; i++) {
-    const p = Math.pow(((i + (me.progress % 30) / 30) / 12), 2.1);
+  for (let i = 0; i < 8; i++) {
+    const p = Math.pow(((i + (me.progress % 30) / 30) / 8), 2.1);
     const y = horizon + p * (H - horizon);
     ctx.fillStyle = i % 2 ? 'rgba(255,190,150,.06)' : 'rgba(20,10,40,.10)';
-    ctx.fillRect(-12, y, W + 24, Math.max(1, p * H * 0.028));
+    ctx.fillRect(-48, y, W + 96, Math.max(1, p * H * 0.028));
   }
 
+  // neblina de profundidade no horizonte (gradiente em cache)
+  ctx.fillStyle = cachedGrad(`fog|${costa}|${Math.round(H)}|${Math.round(horizon)}`, () => {
+    const g2 = ctx.createLinearGradient(0, horizon - H * 0.07, 0, horizon + H * 0.10);
+    const rgb = costa ? '225,245,254' : '255,190,150';
+    g2.addColorStop(0, `rgba(${rgb},0)`); g2.addColorStop(0.45, `rgba(${rgb},.38)`); g2.addColorStop(1, `rgba(${rgb},0)`);
+    return g2;
+  });
+  ctx.fillRect(-48, horizon - H * 0.07, W + 96, H * 0.17);
+
   // ----- projeção -----
-  const VIEW = 340;
-  const geom = p => { // p: 0 horizonte → 1 embaixo da tela
-    const t = Math.pow(p, 1 / 2.35);
-    const half = lerp(W * 0.016, W * 0.465 * (1 + fovKick * 0.05), p);
-    const cx = W / 2 + curve * (1 - p) - me.lane * half * 0.62;
-    return { y: horizon + p * (H - horizon), half, cx, t };
+  const VIEW = 320;
+  // objetos reutilizados: zero alocação nos loops quentes do desenho
+  const geom = (p, out) => { // p: 0 horizonte → 1 embaixo da tela
+    out.t = Math.pow(p, 1 / 2.35);
+    // FOV abre com velocidade e nitro: a pista "alarga" embaixo da câmera
+    out.half = lerp(W * 0.014, W * (0.50 + fovKick * 0.045 + speedK * 0.035), p);
+    out.cx = W / 2 + curve * (1 - p) - me.lane * out.half * 0.60;
+    // relevo: cristas/vales deslocam o meio da pista (subidas e descidas)
+    out.y = horizon + p * (H - horizon) + Math.sin(me.progress / 430 + (1 - p) * 2.6) * H * 0.10 * p * (1 - p);
+    return out;
   };
-  const project = (dist, lane) => {
+  const project = (dist, lane, out) => {
     const t = clamp(1 - dist / VIEW, 0, 1);
     const p = Math.pow(t, 2.35);
-    const { y, half, cx } = geom(p);
-    return { x: cx + lane * half * 0.72, y, half, cx, p, s: p };
+    geom(p, out);
+    out.x = out.cx + lane * out.half * 0.72; out.p = p; out.s = p;
+    return out;
   };
 
   // ----- pista em faixas (textura, zebras, faixas) -----
-  const SEG = 46;
-  try { roadPattern.setTransform(new DOMMatrix().translate(0, (me.progress * 6) % 256)); } catch (e) {}
-  try { cobblePattern.setTransform(new DOMMatrix().translate(0, (me.progress * 6) % 256)); } catch (e) {}
+  const SEG = perfScale < 0.68 ? 26 : perfScale < 0.9 ? 34 : 44;
+  const patOff = Math.round((me.progress * 6) % 256);
+  if (patOff !== draw._patOff) { // pattern só quando o deslocamento muda
+    draw._patOff = patOff;
+    try { roadPattern.setTransform(new DOMMatrix().translate(0, patOff)); } catch (e) {}
+    try { cobblePattern.setTransform(new DOMMatrix().translate(0, patOff)); } catch (e) {}
+  }
+  let segA = _ga, segB = _gb;
+  const trap = (x0a, x1a, x0b, x1b, fill) => {
+    ctx.fillStyle = fill; ctx.beginPath();
+    ctx.moveTo(x0a, segA.y); ctx.lineTo(x1a, segA.y); ctx.lineTo(x1b, segB.y); ctx.lineTo(x0b, segB.y);
+    ctx.closePath(); ctx.fill();
+  };
   for (let i = SEG - 1; i >= 0; i--) {
     const p0 = i / SEG, p1 = (i + 1) / SEG;
-    const a = geom(p0), b = geom(p1);
+    const a = geom(p0, _ga), b = geom(p1, _gb); segA = a; segB = b;
     const distMid = VIEW * (1 - Math.pow((p0 + p1) / 2, 1 / 2.35));
     const segIdx = Math.floor((me.progress + distMid) / 14);
-    const trap = (x0a, x1a, x0b, x1b, fill) => {
-      ctx.fillStyle = fill; ctx.beginPath();
-      ctx.moveTo(x0a, a.y); ctx.lineTo(x1a, a.y); ctx.lineTo(x1b, b.y); ctx.lineTo(x0b, b.y);
-      ctx.closePath(); ctx.fill();
-    };
     // calçadas de pedra dos dois lados
     trap(a.cx - a.half * 1.30, a.cx + a.half * 1.30, b.cx - b.half * 1.30, b.cx + b.half * 1.30, costa ? (segIdx % 2 ? '#ffe8c2' : '#f7d9a0') : (segIdx % 2 ? '#9b8b84' : '#8d7d78'));
     // zebra vermelha/branca
@@ -1351,7 +1429,7 @@ function draw(usingNitro) {
   }
   // brilho/reflexo sobre o asfalto
   {
-    const top = geom(0), bot = geom(1);
+    const top = geom(0, _top), bot = geom(1, _bot);
     grad = cachedGrad(`shine|${costa}|${H}`, () => {
       const g2 = ctx.createLinearGradient(0, horizon, 0, H);
       if (costa) { g2.addColorStop(0, 'rgba(255,255,255,.20)'); g2.addColorStop(1, 'rgba(20,40,60,.08)'); }
@@ -1366,11 +1444,11 @@ function draw(usingNitro) {
 
   // reflexos tremulantes das luzes no asfalto molhado
   ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < (perfScale < 0.68 ? 0 : 7); i++) {
     const dist = ((i * 37 + Math.floor(me.progress / 37) * 37) - me.progress + 370) % 340;
     const seg = Math.floor((me.progress + dist) / 37);
     const side = i % 2 ? 1 : -1;
-    const pr = project(dist, side * (0.55 + hash(seg * 3 + i) * 0.45));
+    const pr = project(dist, side * (0.55 + hash(seg * 3 + i) * 0.45), _pr);
     if (pr.p < 0.02) continue;
     const len = pr.p * H * 0.16, wid = Math.max(1.2, pr.p * W * 0.012);
     const cols = ['255,190,110', '255,46,136', '0,229,255', '255,213,74'];
@@ -1381,12 +1459,12 @@ function draw(usingNitro) {
 
   // ----- barreiras de concreto -----
   for (const side of [-1, 1]) {
-    for (let d = 330; d > 0; d -= 18) {
-      const d0 = d - (me.progress % 18), d1 = d0 - 18;
-      if (d1 < -18) continue;
-      const pA = project(Math.max(0, d0), side * 1.52), pB = project(Math.max(0, d1), side * 1.52);
-      const hA = pA.p * H * 0.075, hB = pB.p * H * 0.075;
-      const seg = Math.floor((me.progress + d0) / 18);
+    for (let d = 312; d > 0; d -= 24) {
+      const d0 = d - (me.progress % 24), d1 = d0 - 24;
+      if (d1 < -24) continue;
+      const pA = project(Math.max(0, d0), side * 1.52, _pa), pB = project(Math.max(0, d1), side * 1.52, _pb);
+      const hA = pA.p * H * 0.085, hB = pB.p * H * 0.085;
+      const seg = Math.floor((me.progress + d0) / 24);
       ctx.fillStyle = costa ? (seg % 2 ? '#eceff1' : '#cfd8dc') : (seg % 2 ? '#b9b4ac' : '#a49e96');
       ctx.beginPath();
       ctx.moveTo(pA.x, pA.y); ctx.lineTo(pA.x, pA.y - hA);
@@ -1399,60 +1477,75 @@ function draw(usingNitro) {
       ctx.closePath(); ctx.fill();
       ctx.fillStyle = 'rgba(255,190,140,.28)'; // luz do entardecer no topo
       ctx.fillRect(Math.min(pA.x, pB.x), Math.min(pA.y - hA, pB.y - hB), Math.abs(pB.x - pA.x) + 1, Math.max(1, hB * 0.10));
+      // guard-rail contínuo sobre a barreira (profundidade)
+      ctx.strokeStyle = 'rgba(230,238,248,.75)'; ctx.lineWidth = Math.max(1, hB * 0.10);
+      ctx.beginPath(); ctx.moveTo(pA.x, pA.y - hA * 1.06); ctx.lineTo(pB.x, pB.y - hB * 1.06); ctx.stroke();
     }
   }
 
   // ----- objetos laterais + ponte + chegada (longe → perto) -----
-  const drawables = [];
+  drawables.length = 0; // pool reutilizado: nada de alocar objetos por frame
   const baseSeg = Math.floor(me.progress / 30);
-  for (let j = 0; j < 12; j++) {
+  const sideCount = perfScale < 0.68 ? 8 : perfScale < 0.9 ? 9 : 11;
+  for (let j = 0; j < sideCount; j++) {
     const seg = baseSeg + j;
     const dist = seg * 30 - me.progress;
     if (dist < -8 || dist > VIEW) continue;
-    for (const side of [-1, 1]) drawables.push({ dist, kind: 'side', side, seg });
+    for (const side of [-1, 1]) pushDrawable('side', dist, { side, seg });
   }
   const fortressDist = 1700 - (me.progress % 1700);
   if (fortressDist < VIEW && me.progress + fortressDist < raceLength + 300)
-    drawables.push({ dist: fortressDist, kind: 'fortress', side: -1 });
+    pushDrawable('fortress', fortressDist, { side: -1 });
   const bridgeDist = 1050 - (me.progress % 1050);
-  if (bridgeDist < VIEW && me.progress + bridgeDist < raceLength + 200) drawables.push({ dist: bridgeDist, kind: 'bridge' });
+  if (bridgeDist < VIEW && me.progress + bridgeDist < raceLength + 200) pushDrawable('bridge', bridgeDist);
   const finishDist = raceLength - me.progress;
-  if (finishDist > -6 && finishDist < VIEW) drawables.push({ dist: finishDist, kind: 'finish' });
-  for (const tr of traffic) { const d = tr.at - me.progress; if (d > -12 && d < VIEW) drawables.push({ dist: d, kind: 'car', lane: tr.lane, color: tr.color, variant: tr.variant }); }
-  for (const r of rivals.values()) { const d = r.progress - me.progress; if (d > -26 && d < VIEW) drawables.push({ dist: d, kind: 'car', lane: r.lane, color: r.color, variant: (r.id || 0) % 4, label: r.name, rival: r }); }
+  if (finishDist > -6 && finishDist < VIEW) pushDrawable('finish', finishDist);
+  for (const tr of traffic) { const d = tr.at - me.progress; if (d > -12 && d < VIEW) pushDrawable('car', d, { lane: tr.lane, color: tr.color, variant: tr.variant }); }
+  for (const r of rivals.values()) { const d = r.progress - me.progress; if (d > -26 && d < VIEW) pushDrawable('car', d, { lane: r.lane, color: r.color, variant: (r.id || 0) % 4, label: r.name, rival: r }); }
   drawables.sort((a, b) => b.dist - a.dist);
 
   for (const d of drawables) {
     if (d.kind === 'side') {
       const roll = hash(d.seg * 17 + (d.side > 0 ? 3 : 0));
       if (costa) { // palmeiras, árvores e placas da orla
-        const pr = project(Math.max(0, d.dist), d.side * 1.72);
-        drawSideObject(roll < 0.55 ? 5 : roll < 0.8 ? 0 : 2, pr.x, pr.y, pr.p * H / 320, d.seg);
+        const pr = project(Math.max(0, d.dist), d.side * 1.72, _pr);
+        drawSideObject(roll < 0.55 ? 5 : roll < 0.8 ? 0 : 2, pr.x, pr.y, pr.p * H / 262, d.seg);
       } else if (roll < 0.68) { // prédio clássico colado na calçada
-        const pr = project(Math.max(0, d.dist), d.side * 2.05);
-        const bh = pr.p * H * 1.05, bw = bh * 320 / 460 * 1.55;
+        const pr = project(Math.max(0, d.dist), d.side * 2.05, _pr);
+        const bh = pr.p * H * 1.14, bw = bh * 320 / 460 * 1.55;
         if (bh > 3) {
-          const img = buildingSprites[Math.floor(hash(d.seg * 23 + (d.side > 0 ? 5 : 0)) * 8)];
+          const bi = Math.floor(hash(d.seg * 23 + (d.side > 0 ? 5 : 0)) * 8);
+          const img = scaledSprite(buildingSprites[bi], 'bld' + bi, bw);
+          // face lateral (caixa 3D simples): parede escura fugindo pro ponto de fuga
+          const innerX = pr.x - d.side * bw * 0.5, dx = -d.side * bw * 0.20, dy = -bh * 0.055;
+          ctx.fillStyle = 'rgba(46,32,44,.92)';
+          ctx.beginPath();
+          ctx.moveTo(innerX, pr.y); ctx.lineTo(innerX + dx, pr.y + dy);
+          ctx.lineTo(innerX + dx, pr.y - bh + dy); ctx.lineTo(innerX, pr.y - bh);
+          ctx.closePath(); ctx.fill();
+          ctx.fillStyle = 'rgba(255,205,120,.55)'; // janelinhas da face lateral
+          for (let wn = 0; wn < 4; wn++)
+            ctx.fillRect(innerX + dx * 0.42, pr.y - bh * (0.22 + wn * 0.19), Math.max(1, bw * 0.035), Math.max(1, bh * 0.045));
           ctx.save();
           if (d.side > 0) { ctx.translate(pr.x, 0); ctx.scale(-1, 1); ctx.translate(-pr.x, 0); }
           ctx.drawImage(img, pr.x - bw / 2, pr.y - bh, bw, bh);
           ctx.restore();
         }
       } else if (roll < 0.86) { // poste de luz aceso
-        const pr = project(Math.max(0, d.dist), d.side * 1.62);
-        drawSideObject(1, pr.x, pr.y, pr.p * H / 300, d.seg);
+        const pr = project(Math.max(0, d.dist), d.side * 1.62, _pr);
+        drawSideObject(1, pr.x, pr.y, pr.p * H / 252, d.seg);
       } else { // árvore da calçada
-        const pr = project(Math.max(0, d.dist), d.side * 1.72);
-        drawSideObject(0, pr.x, pr.y, pr.p * H / 330, d.seg);
+        const pr = project(Math.max(0, d.dist), d.side * 1.72, _pr);
+        drawSideObject(0, pr.x, pr.y, pr.p * H / 272, d.seg);
       }
     } else if (d.kind === 'fortress') {
-      const pr = project(Math.max(0, d.dist), d.side * 2.35);
+      const pr = project(Math.max(0, d.dist), d.side * 2.35, _pr);
       drawCastle(pr.x - pr.p * W * 0.20, pr.y, Math.max(0.03, pr.p * H / 165), costa ? 'rgba(120,144,156,.97)' : 'rgba(96,72,66,.97)');
     } else if (d.kind === 'bridge') {
-      const pr = project(d.dist, 0);
+      const pr = project(d.dist, 0, _pr);
       drawBridge(pr.cx, pr.y, pr.half, Math.max(0.02, pr.p * H / 620));
     } else if (d.kind === 'finish') {
-      const pr = project(Math.max(0, d.dist), 0);
+      const pr = project(Math.max(0, d.dist), 0, _pr);
       const s = Math.max(0.02, pr.p * H / 620), topY = pr.y - 132 * s;
       ctx.fillStyle = '#22262f';
       for (const side of [-1, 1]) ctx.fillRect(pr.cx + side * pr.half * 1.18 - 5 * s, topY, 10 * s, pr.y - topY);
@@ -1463,7 +1556,7 @@ function draw(usingNitro) {
         ctx.fillRect(pr.cx - pr.half * 1.18 + i * cell, topY + r2 * cell, cell, Math.min(cell, 34 * s - r2 * cell));
       }
       // linha de chegada no chão
-      const a = geom(pr.p), b = geom(Math.min(1, pr.p + 0.02));
+      const a = geom(pr.p, _ga), b = geom(Math.min(1, pr.p + 0.02), _gb);
       for (let i = 0; i < 10; i++) {
         ctx.fillStyle = i % 2 ? '#111' : '#fff';
         ctx.beginPath();
@@ -1473,8 +1566,8 @@ function draw(usingNitro) {
         ctx.closePath(); ctx.fill();
       }
     } else if (d.kind === 'car') {
-      const pr = project(Math.max(0, d.dist), d.lane);
-      const w = clamp(W * 0.205 * Math.pow(pr.p, 0.92), 5, W * 0.24);
+      const pr = project(Math.max(0, d.dist), d.lane, _pr);
+      const w = clamp(W * 0.24 * Math.pow(pr.p, 0.84), 5, W * 0.275);
       let tilt = 0;
       if (d.rival) {
         const dl = d.rival.lane - (d.rival._lastLane ?? d.rival.lane);
@@ -1493,7 +1586,7 @@ function draw(usingNitro) {
     if (Math.abs(bend) > W * 0.016) {
       const dir = Math.sign(bend);
       for (let i = 0; i < 3; i++) {
-        const pr = project(105 + i * 55, -dir * 1.30);
+        const pr = project(105 + i * 55, -dir * 1.30, _pr);
         const s2 = Math.max(4, pr.p * H * 0.085);
         const pulse = 0.65 + 0.35 * Math.sin(performance.now() / 160 - i * 1.2);
         ctx.save(); // brilho sem shadowBlur (caríssimo no canvas do iPhone): halo translúcido atrás
@@ -1543,11 +1636,13 @@ function draw(usingNitro) {
 
   // reflexo do meu carro no asfalto molhado + brilho dos faróis à frente
   {
-    const rw = W * 0.215 * (1 + fovKick * 0.035);
-    ctx.save(); ctx.globalAlpha = 0.20; ctx.globalCompositeOperation = 'lighter';
-    ctx.translate(W / 2, H * 1.005); ctx.scale(1, -0.42); ctx.translate(-W / 2, -H * 1.005);
-    drawCarSprite(W / 2, H * 0.975, rw, save.color, Math.max(0, CARS.findIndex(c => c.id === save.car)) % 4, me.tilt, null);
-    ctx.restore();
+    const rw = W * 0.245 * (1 + fovKick * 0.05 + speedK * 0.02);
+    if (!isCoarse() && perfScale > 0.9) { // reflexo espelhado só no desktop/qualidade alta
+      ctx.save(); ctx.globalAlpha = 0.20; ctx.globalCompositeOperation = 'lighter';
+      ctx.translate(W / 2, H * 1.005); ctx.scale(1, -0.42); ctx.translate(-W / 2, -H * 1.005);
+      drawCarSprite(W / 2, H * 0.985, rw, save.color, Math.max(0, CARS.findIndex(c => c.id === save.car)) % 4, me.tilt, null);
+      ctx.restore();
+    }
     ctx.fillStyle = cachedGrad(`head|${W}|${H}`, () => { const g2 = ctx.createRadialGradient(W / 2, H * 0.86, 4, W / 2, H * 0.86, W * 0.20);
       g2.addColorStop(0, 'rgba(255,240,200,.30)'); g2.addColorStop(1, 'rgba(255,240,200,0)'); return g2; });
     ctx.beginPath(); ctx.ellipse(W / 2, H * 0.86, W * 0.20, H * 0.085, 0, 0, 7); ctx.fill();
@@ -1564,8 +1659,9 @@ function draw(usingNitro) {
   // ----- meu carro -----
   const myVariant = Math.max(0, CARS.findIndex(c => c.id === save.car)) % 4;
   const speedVibe = me.speed > 200 ? (Math.random() * 2 - 1) * (me.speed - 200) / 160 * 2.2 : 0;
-  const carW = W * 0.215 * (1 + fovKick * 0.035);
-  drawCarSprite(W / 2, H * 0.975 + speedVibe, carW, save.color, myVariant, me.tilt, null);
+  const carW = W * 0.245 * (1 + fovKick * 0.05 + speedK * 0.02); // câmera perto: carro grande
+  drawCarSprite(W / 2, H * 0.985 + speedVibe, carW, save.color, myVariant,
+    clamp(me.tilt * 1.5, -0.13, 0.13), null, null, clamp(me.steerVel * 0.35, -0.5, 0.5));
 
   // faíscas por cima
   for (const p of particles) {
@@ -1581,7 +1677,7 @@ function draw(usingNitro) {
   if (rush > 0.03) {
     ctx.strokeStyle = `rgba(255,255,255,${0.20 * rush})`;
     ctx.lineWidth = Math.max(1.5, H * 0.003);
-    for (let i = 0; i < 22; i++) {
+    for (let i = 0; i < 12; i++) {
       const ang = hash(i * 31 + Math.floor(performance.now() / 70)) * Math.PI * 2;
       const r0 = H * (0.42 + hash(i * 7) * 0.35), len = H * (0.06 + hash(i * 13) * 0.13) * rush;
       const x0 = W / 2 + Math.cos(ang) * r0 * 1.7, y0 = H * 0.52 + Math.sin(ang) * r0;
@@ -1595,12 +1691,12 @@ function draw(usingNitro) {
     g2.addColorStop(1, `rgba(8,10,26,${0.22 + Math.round(fovKick * 5) / 5 * 0.16})`);
     return g2;
   });
-  ctx.fillStyle = grad; ctx.fillRect(-12, -12, W + 24, H + 24);
+  ctx.fillStyle = grad; ctx.fillRect(-48, -48, W + 96, H + 24);
   if (usingNitro) { // franjas neon nas bordas
     grad = cachedGrad(`fringe|${W}`, () => { const g2 = ctx.createLinearGradient(0, 0, W, 0);
       g2.addColorStop(0, 'rgba(0,229,255,.20)'); g2.addColorStop(0.12, 'rgba(0,229,255,0)');
       g2.addColorStop(0.88, 'rgba(255,46,136,0)'); g2.addColorStop(1, 'rgba(255,46,136,.20)'); return g2; });
-    ctx.fillStyle = grad; ctx.fillRect(-12, -12, W + 24, H + 24);
+    ctx.fillStyle = grad; ctx.fillRect(-48, -48, W + 96, H + 24);
   }
   // fogos de artifício
   ctx.save(); ctx.globalCompositeOperation = 'lighter';
@@ -1649,10 +1745,14 @@ function draw(usingNitro) {
     ctx.fillText(label, 0, 0);
     ctx.restore();
     // vinheta cinematográfica da intro
-    const vg = ctx.createLinearGradient(0, 0, 0, H);
-    vg.addColorStop(0, `rgba(5,4,18,${0.55 * (1 - k)})`); vg.addColorStop(0.18, 'rgba(5,4,18,0)');
-    vg.addColorStop(0.84, 'rgba(5,4,18,0)'); vg.addColorStop(1, `rgba(5,4,18,${0.55 * (1 - k)})`);
-    ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+    const kq = Math.round(k * 10) / 10;
+    ctx.fillStyle = cachedGrad(`introVg|${H}|${kq}`, () => {
+      const vg = ctx.createLinearGradient(0, 0, 0, H);
+      vg.addColorStop(0, `rgba(5,4,18,${0.55 * (1 - kq)})`); vg.addColorStop(0.18, 'rgba(5,4,18,0)');
+      vg.addColorStop(0.84, 'rgba(5,4,18,0)'); vg.addColorStop(1, `rgba(5,4,18,${0.55 * (1 - kq)})`);
+      return vg;
+    });
+    ctx.fillRect(0, 0, W, H);
   }
   ctx.restore();
 }
