@@ -13,6 +13,16 @@ Jogo de corrida arcade estilo Asphalt, **multiplayer de verdade**: você cria um
 
 O chat fica no painel: escolha **Grupo da sala** ou um piloto específico pra mandar DM.
 
+## 📲 Instalar como app
+
+O jogo é um **PWA**: dá pra instalar no celular ou computador direto do navegador, sem loja de aplicativos. Ele ganha ícone na tela inicial, abre em tela cheia na horizontal e continua sendo o mesmo jogo multiplayer (precisa de internet pra jogar, como antes).
+
+- **Android (Chrome):** abra o link do jogo e toque no botão **📲 Instalar app** que aparece na tela inicial do jogo (ou no menu ⋮ do Chrome → **Instalar app** / **Adicionar à tela inicial**).
+- **iPhone/iPad (Safari):** abra o link, toque em **Compartilhar** (quadrado com seta pra cima) → **Adicionar à Tela de Início** → **Adicionar**.
+- **Computador (Chrome/Edge):** abra o link e clique no ícone de instalar na barra de endereço (ou no botão **📲 Instalar app** do jogo).
+
+> Pra instalar, o jogo precisa estar hospedado com **HTTPS** (o link do Render já é). Rodando local em `http://localhost` também funciona pra teste.
+
 ---
 
 ## Hospedar no Render (grátis)
@@ -65,9 +75,12 @@ asfalto-neon-multiplayer/
 ├── package.json      ← dependência única: ws
 ├── server.js         ← servidor HTTP + WebSocket (salas, corrida, chat)
 └── public/
-    ├── index.html    ← tela do jogo
-    ├── style.css     ← visual neon, responsivo/horizontal
-    └── game.js       ← jogo em canvas + garagem/moedas (localStorage)
+    ├── index.html          ← tela do jogo
+    ├── style.css           ← visual neon, responsivo/horizontal
+    ├── game.js             ← jogo em canvas + garagem/moedas (localStorage)
+    ├── manifest.webmanifest← PWA: nome, ícone, tela cheia horizontal
+    ├── sw.js               ← service worker (cache do app, network-first)
+    └── icons/              ← ícones do app (192, 512 e Apple)
 ```
 
 ## Como o multiplayer funciona
