@@ -11,6 +11,10 @@ const CARS = [
 ];
 const COLORS = ['#ff2e88','#00e5ff','#ffd54a','#7c4dff','#00e676','#ff5722','#ffffff','#111111','#2979ff','#e040fb','#76ff03'];
 const PRIZES = [800, 600, 450, 350, 250, 180, 120, 80];
+const MAPS = [
+  { id: 'cidade', name: 'Cidade Europeia ao Entardecer', icon: '🌆🏛️', desc: 'Prédios clássicos, letreiros neon, paralelepípedo e pôr do sol.' },
+  { id: 'costa', name: 'Costa Ensolarada', icon: '🏖️🌴', desc: 'Dia de sol, mar azul, praia, palmeiras, montanhas e ponte.' },
+];
 
 // ---------- estado salvo ----------
 const save = JSON.parse(localStorage.getItem('asfaltoNeon') || '{}');
@@ -20,6 +24,8 @@ save.car = save.car || 'vetor';
 save.color = save.color || COLORS[0];
 save.name = save.name || '';
 save.sound = save.sound !== false; // som ligado por padrão, preferência salva
+save.map = MAPS.some(m => m.id === save.map) ? save.map : 'cidade';
+let currentMap = save.map; // mapa da partida (o do dono da sala vale pra todos)
 let spritesReady = false; // vira true quando os sprites de carro são definidos
 function persist() { localStorage.setItem('asfaltoNeon', JSON.stringify(save)); $('coins').textContent = save.coins.toLocaleString('pt-BR'); }
 $('name').value = save.name;
@@ -48,7 +54,7 @@ function renderGarage() {
 persist(); renderGarage();
 
 // ---------- conexão (protocolo inalterado) ----------
-let ws, myId = null, roomCode = null, isHost = false, lobbyPlayers = [], raceLength = 4200;
+let ws, myId = null, roomCode = null, isHost = false, lobbyPlayers = [], raceLength = 4200, roomMap = null;
 const rivals = new Map(); // id -> {name, progress, speed, lane, color, finished, place}
 function connect() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -61,8 +67,40 @@ connect();
 function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
 function sendCar() { if (roomCode) send({ type: 'set_car', car: save.car, color: save.color }); }
 
-$('createBtn').onclick = () => { save.name = $('name').value.trim() || 'Piloto'; persist(); send({ type: 'create_room', name: save.name, car: save.car, color: save.color }); };
-$('joinBtn').onclick = () => { save.name = $('name').value.trim() || 'Piloto'; persist(); send({ type: 'join_room', code: $('code').value.trim(), name: save.name, car: save.car, color: save.color }); };
+function createRoom() { save.name = $('name').value.trim() || 'Piloto'; persist(); send({ type: 'create_room', name: save.name, car: save.car, color: save.color, map: save.map }); }
+function joinRoom(code) { save.name = $('name').value.trim() || 'Piloto'; persist(); send({ type: 'join_room', code: (code || '').trim(), name: save.name, car: save.car, color: save.color }); }
+$('createBtn').onclick = createRoom;
+$('joinBtn').onclick = () => joinRoom($('code').value);
+$('createGroupBtn').onclick = createRoom;
+$('joinGroupBtn').onclick = () => joinRoom($('groupCode').value);
+
+// ---------- abas da tela de início ----------
+function showTab(name) {
+  document.querySelectorAll('#tabs .tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+  document.querySelectorAll('.tabPage').forEach(pg => pg.classList.toggle('active', pg.id === 'page-' + name));
+  if (name === 'carros') fillCarIcons();
+}
+document.querySelectorAll('#tabs .tab').forEach(t => t.addEventListener('click', () => showTab(t.dataset.tab)));
+
+// ---------- escolha de mapa ----------
+function renderMaps() {
+  $('maps').innerHTML = MAPS.map(m => `
+    <div class="mapCard ${currentMap === m.id ? 'sel' : ''}" data-map="${m.id}">
+      <div class="mapThumb ${m.id}">${m.icon}</div>
+      <div class="mapInfo"><b>${m.name}</b><small>${m.desc}</small>
+      ${currentMap === m.id ? '<span class="mapSel">✅ Mapa da partida</span>' : ''}</div>
+    </div>`).join('');
+  $('mapHint').textContent = !roomCode
+    ? 'Escolha o mapa: ao criar a sala, ele vale pra corrida de todo mundo.'
+    : isHost ? 'Você é o dono da sala: o mapa que escolher aqui vale pra corrida de todos.'
+             : 'O mapa da partida é escolhido pelo dono da sala. Você está vendo o mapa atual.';
+  document.querySelectorAll('.mapCard').forEach(el => el.onclick = () => {
+    if (roomCode && !isHost) return alert('Só o dono da sala pode trocar o mapa da partida.');
+    save.map = el.dataset.map; currentMap = save.map; persist(); renderMaps(); draw(false); sfxClick();
+    if (roomCode && isHost) send({ type: 'set_map', map: save.map });
+  });
+}
+renderMaps();
 $('startBtn').onclick = () => send({ type: 'start_race' });
 $('leaveBtn').onclick = () => send({ type: 'leave_room' });
 
@@ -83,14 +121,21 @@ function handle(m) {
   else if (m.type === 'error') alert(m.message);
   else if (m.type === 'joined') {
     roomCode = m.code; isHost = m.host; raceLength = m.raceLength;
+    if (m.map) { roomMap = m.map; currentMap = m.map; }
     $('menuCard').classList.add('hidden'); $('lobbyCard').classList.remove('hidden'); $('chatCard').classList.remove('hidden');
     $('roomCode').textContent = m.code;
+    $('friendsStatus').innerHTML = `Você está no grupo <b>${esc(m.code)}</b>${isHost ? ' (você é o dono 👑)' : ''}. Mande o código pros amigos entrarem e converse abaixo.`;
+    renderMaps(); draw(false);
     chatLine(`Você entrou na sala <b>${m.code}</b>.`, 'sys');
   } else if (m.type === 'left') {
-    roomCode = null; exitRaceMode(); engineStop(); setMusicMode('menu');
+    roomCode = null; roomMap = null; currentMap = save.map; exitRaceMode(); engineStop(); setMusicMode('menu');
     $('lobbyCard').classList.add('hidden'); $('chatCard').classList.add('hidden'); $('menuCard').classList.remove('hidden');
+    $('friendsStatus').textContent = 'Você ainda não está em um grupo.';
+    renderMaps(); draw(false);
   } else if (m.type === 'lobby') {
     lobbyPlayers = m.players;
+    if (m.map && m.map !== currentMap) { roomMap = m.map; currentMap = m.map; renderMaps(); if (!racing && !countdownOn) draw(false); }
+    else if (m.map) roomMap = m.map;
     $('players').innerHTML = m.players.map(p => { const pc = CARS.find(c => c.id === p.car); return `<li><span class="playerWho"><img class="playerCarIcon" data-icon-car="${esc(p.car)}" data-icon-color="${esc(p.color)}" alt=""><span>${esc(p.name)}${p.id === myId ? ' (você)' : ''}<small>${pc ? esc(pc.name) : ''}</small></span></span><span>${p.host ? '👑 dono' : ''}</span></li>`; }).join('');
     fillCarIcons();
     $('startBtn').classList.toggle('hidden', !isHost || m.racing);
@@ -101,8 +146,8 @@ function handle(m) {
   } else if (m.type === 'system') chatLine(esc(m.text), 'sys');
   else if (m.type === 'chat_group') chatLine(`<b>${esc(m.from)}:</b> ${esc(m.text)}`);
   else if (m.type === 'chat_dm') chatLine(m.mine ? `<b>Você → ${esc(m.to)}:</b> ${esc(m.text)}` : `<b>DM de ${esc(m.from)}:</b> ${esc(m.text)}`, 'dm');
-  else if (m.type === 'race_countdown') startCountdown(m.seconds);
-  else if (m.type === 'race_start') beginRace();
+  else if (m.type === 'race_countdown') { if (m.map) { currentMap = m.map; renderMaps(); } startCountdown(m.seconds); }
+  else if (m.type === 'race_start') { if (m.map) currentMap = m.map; beginRace(); }
   else if (m.type === 'race_state') { for (const p of m.players) if (p.id !== myId) rivals.set(p.id, p); }
   else if (m.type === 'player_finished') chatLine(`🏁 ${esc(m.name)} terminou em ${m.place}º!`, 'sys');
   else if (m.type === 'race_results') showResults(m.results);
@@ -458,9 +503,15 @@ const AudioSys = {
   ctx: null, master: null, musicGain: null, sfxGain: null, noiseBuf: null,
   musicTimer: null, nextNoteAt: 0, step: 0, mode: 'menu',
   engine: null, driftGain: null, lastCrashAt: 0, wasNitro: false,
+  unlocked: false, wantEngine: false,
 };
+function audioRunning() { return !!(AudioSys.ctx && AudioSys.ctx.state === 'running'); }
+function refreshSoundHint() {
+  const hint = $('soundHint'); if (!hint) return;
+  hint.classList.toggle('hidden', !save.sound || audioRunning());
+}
 function audioEnsure() {
-  if (AudioSys.ctx) { if (AudioSys.ctx.state === 'suspended' && save.sound) AudioSys.ctx.resume().catch(() => {}); return AudioSys.ctx; }
+  if (AudioSys.ctx) return AudioSys.ctx;
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return null;
   const ctx = new AC();
@@ -474,11 +525,37 @@ function audioEnsure() {
   const len = ctx.sampleRate * 1.2, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
   for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
   AudioSys.noiseBuf = buf;
+  if (ctx.addEventListener) ctx.addEventListener('statechange', () => { refreshSoundHint(); if (audioRunning()) onAudioUnlocked(); });
+  refreshSoundHint();
   return ctx;
+}
+// iOS/Safari: o contexto nasce "suspended" e SÓ libera se for criado/retomado
+// dentro do gesto do usuário (touchend/click). Chamado em TODO gesto até rodar.
+function unlockAudio(create = true) {
+  if (!save.sound) { refreshSoundHint(); return; }
+  const ctx = create ? audioEnsure() : AudioSys.ctx; if (!ctx) { refreshSoundHint(); return; }
+  if (ctx.state === 'running') { onAudioUnlocked(); return; }
+  try { // buffer silencioso de desbloqueio (truque clássico do iOS)
+    const src = ctx.createBufferSource();
+    src.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+    src.connect(ctx.destination); src.start(0);
+  } catch (e) {}
+  const p = ctx.resume && ctx.resume();
+  if (p && p.then) p.then(() => { refreshSoundHint(); if (audioRunning()) onAudioUnlocked(); }).catch(() => refreshSoundHint());
+  refreshSoundHint();
+}
+function onAudioUnlocked() {
+  if (!audioRunning()) return;
+  const first = !AudioSys.unlocked;
+  AudioSys.unlocked = true;
+  refreshSoundHint();
+  if (AudioSys.mode === 'menu') musicStart();
+  if (AudioSys.wantEngine && (racing || countdownOn)) engineStart();
+  if (first) sfxClick(); // confirmação audível de que o som liberou
 }
 const midiHz = m => 440 * Math.pow(2, (m - 69) / 12);
 function tone({ type = 'sine', from = 440, to = null, at = 0, dur = 0.15, vol = 0.2, dest = null }) {
-  const ctx = AudioSys.ctx; if (!ctx) return;
+  const ctx = AudioSys.ctx; if (!ctx || ctx.state !== 'running') return;
   const t = ctx.currentTime + at;
   const o = ctx.createOscillator(), g = ctx.createGain();
   o.type = type; o.frequency.setValueAtTime(from, t);
@@ -490,7 +567,7 @@ function tone({ type = 'sine', from = 440, to = null, at = 0, dur = 0.15, vol = 
   o.start(t); o.stop(t + dur + 0.05);
 }
 function noiseHit({ at = 0, dur = 0.25, vol = 0.3, filter = 'lowpass', from = 1200, to = null, q = 0.8 }) {
-  const ctx = AudioSys.ctx; if (!ctx) return;
+  const ctx = AudioSys.ctx; if (!ctx || ctx.state !== 'running') return;
   const t = ctx.currentTime + at;
   const src = ctx.createBufferSource(); src.buffer = AudioSys.noiseBuf; src.loop = true;
   const f = ctx.createBiquadFilter(); f.type = filter; f.Q.value = q;
@@ -551,11 +628,11 @@ function musicStep(step, at) {
   tone({ type: 'square', from: midiHz(arpNotes[arpPattern[s16]]), at: rel, dur: spb * 0.92, vol: 0.075, dest: AudioSys.musicGain });
 }
 function musicStart() {
-  if (!audioEnsure() || AudioSys.musicTimer) return;
+  if (!audioRunning() || AudioSys.musicTimer) return; // só agenda com o contexto rodando
   AudioSys.nextNoteAt = AudioSys.ctx.currentTime + 0.06;
   AudioSys.step = 0;
   AudioSys.musicTimer = setInterval(() => {
-    if (!AudioSys.ctx) return;
+    if (!audioRunning()) { if (AudioSys.ctx) AudioSys.nextNoteAt = AudioSys.ctx.currentTime + 0.06; return; }
     const spb = 60 / MUSIC.bpm / 4;
     while (AudioSys.nextNoteAt < AudioSys.ctx.currentTime + 0.22) {
       musicStep(AudioSys.step, AudioSys.nextNoteAt);
@@ -565,7 +642,7 @@ function musicStart() {
 }
 function setMusicMode(mode) { // 'menu' toca; 'race' abaixa até sumir (motor assume)
   AudioSys.mode = mode;
-  if (!AudioSys.ctx) return;
+  if (!AudioSys.ctx) { refreshSoundHint(); return; }
   const t = AudioSys.ctx.currentTime;
   AudioSys.musicGain.gain.cancelScheduledValues(t);
   AudioSys.musicGain.gain.setValueAtTime(AudioSys.musicGain.gain.value, t);
@@ -574,7 +651,8 @@ function setMusicMode(mode) { // 'menu' toca; 'race' abaixa até sumir (motor as
 }
 // --- motor + drift contínuos durante a corrida ---
 function engineStart() {
-  if (!audioEnsure() || AudioSys.engine) return;
+  AudioSys.wantEngine = true;
+  if (!audioRunning() || AudioSys.engine) return; // libera no desbloqueio, se preciso
   const ctx = AudioSys.ctx;
   const o1 = ctx.createOscillator(); o1.type = 'sawtooth';
   const o2 = ctx.createOscillator(); o2.type = 'square';
@@ -604,6 +682,7 @@ function engineUpdate(speed, nitroOn, drifting, braking) {
   AudioSys.wasNitro = !!nitroOn;
 }
 function engineStop() {
+  AudioSys.wantEngine = false;
   if (!AudioSys.engine) return;
   const e = AudioSys.engine, dg = AudioSys.driftGain, t = AudioSys.ctx.currentTime;
   e.g.gain.setTargetAtTime(0, t, 0.08);
@@ -611,20 +690,19 @@ function engineStop() {
   setTimeout(() => { try { e.o1.stop(); e.o2.stop(); } catch (err) {} }, 450);
   AudioSys.engine = null; AudioSys.driftGain = null; AudioSys.wasNitro = false;
 }
-// botão de som (menu + HUD) e 1º toque: libera áudio, música e (no celular) tela cheia horizontal
-function refreshSoundBtns() { document.querySelectorAll('.soundBtn').forEach(b => b.textContent = save.sound ? '🔊' : '🔇'); }
+// botão de som (menu + HUD) e gestos: desbloqueia áudio (iOS) e, no celular, tela cheia horizontal
+function refreshSoundBtns() { document.querySelectorAll('.soundBtn').forEach(b => b.textContent = save.sound ? '🔊' : '🔇'); refreshSoundHint(); }
 document.querySelectorAll('.soundBtn').forEach(b => b.addEventListener('click', () => {
   save.sound = !save.sound; persist(); refreshSoundBtns();
-  if (audioEnsure()) {
+  if (save.sound) unlockAudio(); // dentro do gesto: cria/retoma o contexto
+  if (AudioSys.ctx && AudioSys.master)
     AudioSys.master.gain.setTargetAtTime(save.sound ? 0.9 : 0, AudioSys.ctx.currentTime, 0.03);
-    if (save.sound) { AudioSys.ctx.resume().catch(() => {}); if (AudioSys.mode === 'menu') musicStart(); }
-  }
 }));
-refreshSoundBtns();
-let firstGestureDone = false;
-function onFirstGesture() {
-  if (firstGestureDone) return; firstGestureDone = true;
-  if (audioEnsure() && save.sound && AudioSys.mode === 'menu') musicStart();
+refreshSoundBtns(); refreshSoundHint();
+let fullscreenTried = false;
+function onUserGesture() {
+  unlockAudio(); // em TODO gesto até o contexto rodar (iPhone exige touchend/click)
+  if (fullscreenTried) return; fullscreenTried = true;
   // celular/tablet: já entra em tela cheia + trava horizontal desde o menu
   if (matchMedia('(pointer:coarse)').matches) {
     const el = document.documentElement;
@@ -634,8 +712,9 @@ function onFirstGesture() {
     }).catch(() => {});
   }
 }
-addEventListener('pointerdown', onFirstGesture);
-addEventListener('keydown', onFirstGesture);
+for (const ev of ['touchend', 'pointerup', 'click', 'keydown']) addEventListener(ev, onUserGesture, { passive: true });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) unlockAudio(false); });
+addEventListener('pageshow', () => unlockAudio(false));
 document.addEventListener('click', e => { if (e.target.closest('button') && !e.target.closest('.soundBtn')) sfxClick(); });
 $('portraitOk').onclick = () => document.body.classList.add('portrait-ok');
 
@@ -1031,6 +1110,19 @@ function drawSideObject(type, x, y, s, seed) {
     ctx.lineTo(x + 18 * s, y - 12 * s); ctx.lineTo(x + 21 * s, y); ctx.closePath(); ctx.fill();
     ctx.fillStyle = 'rgba(255,255,255,.25)';
     ctx.beginPath(); ctx.moveTo(x - 12 * s, y - 17 * s); ctx.lineTo(x + 3 * s, y - 24 * s); ctx.lineTo(x + 8 * s, y - 10 * s); ctx.lineTo(x - 4 * s, y - 8 * s); ctx.closePath(); ctx.fill();
+  } else if (type === 5) { // palmeira (Costa Ensolarada)
+    ctx.strokeStyle = '#8d6e63'; ctx.lineWidth = Math.max(1.5, 5 * s); ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + 8 * s, y - 46 * s, x + 18 * s, y - 78 * s); ctx.stroke();
+    ctx.strokeStyle = '#2e9e4f'; ctx.lineWidth = Math.max(1.2, 4 * s);
+    for (let i = 0; i < 7; i++) {
+      const ang = Math.PI * (0.08 + i * 0.14);
+      ctx.beginPath(); ctx.moveTo(x + 18 * s, y - 78 * s);
+      ctx.quadraticCurveTo(x + 18 * s + Math.cos(ang) * 30 * s, y - 78 * s - Math.sin(ang) * 22 * s,
+                           x + 18 * s + Math.cos(ang) * 44 * s, y - 66 * s - Math.sin(ang) * 10 * s);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#6d4c41';
+    ctx.beginPath(); ctx.arc(x + 15 * s, y - 75 * s, 4 * s, 0, 7); ctx.arc(x + 22 * s, y - 74 * s, 4 * s, 0, 7); ctx.fill();
   } else { // pinheiro
     ctx.fillStyle = '#4e342e'; ctx.fillRect(x - 2 * s, y - 16 * s, 4 * s, 16 * s);
     for (let i = 0; i < 3; i++) {
@@ -1084,6 +1176,7 @@ function drawBridge(cx, y, half, s) {
 }
 
 function draw(usingNitro) {
+  const costa = currentMap === 'costa';
   const W = canvas.width, H = canvas.height;
   if (!W || !H) return;
   const horizon = H * 0.405;
@@ -1104,11 +1197,14 @@ function draw(usingNitro) {
 
   // ----- céu de pôr do sol -----
   let grad = ctx.createLinearGradient(0, 0, 0, horizon * 1.25);
-  grad.addColorStop(0, '#2b3a7a'); grad.addColorStop(0.38, '#7a4a8f');
-  grad.addColorStop(0.68, '#e56a7a'); grad.addColorStop(0.88, '#ff9d5c'); grad.addColorStop(1, '#ffd98a');
+  if (costa) { grad.addColorStop(0, '#29b6f6'); grad.addColorStop(0.55, '#81d4fa'); grad.addColorStop(1, '#e1f5fe'); }
+  else {
+    grad.addColorStop(0, '#2b3a7a'); grad.addColorStop(0.38, '#7a4a8f');
+    grad.addColorStop(0.68, '#e56a7a'); grad.addColorStop(0.88, '#ff9d5c'); grad.addColorStop(1, '#ffd98a');
+  }
   ctx.fillStyle = grad; ctx.fillRect(-12, -12, W + 24, horizon + 14);
   // sol com glow
-  const sunX = W * 0.72 - curve * 0.25, sunY = horizon * 0.82;
+  const sunX = W * 0.72 - curve * 0.25, sunY = costa ? horizon * 0.30 : horizon * 0.82;
   grad = ctx.createRadialGradient(sunX, sunY, 4, sunX, sunY, H * 0.30);
   grad.addColorStop(0, 'rgba(255,252,220,.95)'); grad.addColorStop(0.18, 'rgba(255,240,180,.55)'); grad.addColorStop(1, 'rgba(255,240,180,0)');
   ctx.fillStyle = grad; ctx.fillRect(sunX - H * 0.3, sunY - H * 0.3, H * 0.6, H * 0.6);
@@ -1124,10 +1220,24 @@ function draw(usingNitro) {
     ctx.drawImage(cloudSprite, fx * W - cw * 0.6 - curve * 0.12 * (i % 3), horizon * (0.05 + hash(i * 11) * 0.42), cw, ch);
   }
   ctx.globalAlpha = 1;
-  drawSkyline(W, horizon, curve);
-  // chão urbano (praça/calçadão ao entardecer)
+  if (costa) {
+    // mar azul com brilho + montanhas verdes ao fundo
+    grad = ctx.createLinearGradient(0, horizon * 0.86, 0, horizon);
+    grad.addColorStop(0, '#4fc3f7'); grad.addColorStop(1, '#0288d1');
+    ctx.fillStyle = grad; ctx.fillRect(-12, horizon * 0.86, W + 24, horizon * 0.14 + 2);
+    ctx.fillStyle = 'rgba(255,255,255,.5)';
+    for (let i = 0; i < 14; i++) ctx.fillRect(hash(i * 7 + Math.floor(me.progress / 60)) * W, horizon * (0.88 + hash(i * 3) * 0.10), W * 0.03, 2);
+    for (const [fx, fh, col] of [[0.08, 0.34, '#66bb6a'], [0.30, 0.46, '#43a047'], [0.82, 0.40, '#558b2f'], [0.98, 0.30, '#66bb6a']]) {
+      ctx.fillStyle = col; ctx.beginPath();
+      const mx = W * fx - curve * 0.3;
+      ctx.moveTo(mx - W * 0.16, horizon); ctx.lineTo(mx, horizon - horizon * fh); ctx.lineTo(mx + W * 0.16, horizon);
+      ctx.closePath(); ctx.fill();
+    }
+  } else drawSkyline(W, horizon, curve);
+  // chão: praça ao entardecer (cidade) ou areia/grama (costa)
   grad = ctx.createLinearGradient(0, horizon, 0, H);
-  grad.addColorStop(0, '#8a6a72'); grad.addColorStop(0.35, '#6b5266'); grad.addColorStop(1, '#3d3249');
+  if (costa) { grad.addColorStop(0, '#ffe0b2'); grad.addColorStop(0.35, '#a5d6a7'); grad.addColorStop(1, '#558b2f'); }
+  else { grad.addColorStop(0, '#8a6a72'); grad.addColorStop(0.35, '#6b5266'); grad.addColorStop(1, '#3d3249'); }
   ctx.fillStyle = grad; ctx.fillRect(-12, horizon, W + 24, H - horizon + 12);
   // faixas do campo em movimento (sensação de velocidade)
   for (let i = 0; i < 12; i++) {
@@ -1167,14 +1277,14 @@ function draw(usingNitro) {
       ctx.closePath(); ctx.fill();
     };
     // calçadas de pedra dos dois lados
-    trap(a.cx - a.half * 1.30, a.cx + a.half * 1.30, b.cx - b.half * 1.30, b.cx + b.half * 1.30, segIdx % 2 ? '#9b8b84' : '#8d7d78');
+    trap(a.cx - a.half * 1.30, a.cx + a.half * 1.30, b.cx - b.half * 1.30, b.cx + b.half * 1.30, costa ? (segIdx % 2 ? '#ffe8c2' : '#f7d9a0') : (segIdx % 2 ? '#9b8b84' : '#8d7d78'));
     // zebra vermelha/branca
     const zebra = segIdx % 2 ? '#e53935' : '#f5f5f5';
     trap(a.cx - a.half * 1.08, a.cx - a.half, b.cx - b.half * 1.08, b.cx - b.half, zebra);
     trap(a.cx + a.half, a.cx + a.half * 1.08, b.cx + a.half, b.cx + b.half * 1.08, zebra);
     // trechos de paralelepípedo alternando com asfalto molhado
-    const cobble = Math.floor((me.progress + distMid) / 380) % 2 === 1;
-    trap(a.cx - a.half, a.cx + a.half, b.cx - b.half, b.cx + b.half, cobble ? '#4a3f42' : (segIdx % 2 ? '#2c2f3d' : '#262936'));
+    const cobble = !costa && Math.floor((me.progress + distMid) / 380) % 2 === 1;
+    trap(a.cx - a.half, a.cx + a.half, b.cx - b.half, b.cx + b.half, cobble ? '#4a3f42' : costa ? (segIdx % 2 ? '#3a4152' : '#333a4a') : (segIdx % 2 ? '#2c2f3d' : '#262936'));
     ctx.save(); ctx.globalAlpha = cobble ? 0.85 : 0.45;
     trap(a.cx - a.half, a.cx + a.half, b.cx - b.half, b.cx + b.half, cobble ? cobblePattern : roadPattern);
     ctx.restore();
@@ -1190,7 +1300,8 @@ function draw(usingNitro) {
   {
     const top = geom(0), bot = geom(1);
     grad = ctx.createLinearGradient(0, horizon, 0, H);
-    grad.addColorStop(0, 'rgba(255,170,120,.34)'); grad.addColorStop(0.4, 'rgba(255,150,170,.10)'); grad.addColorStop(1, 'rgba(10,8,30,.20)');
+    if (costa) { grad.addColorStop(0, 'rgba(255,255,255,.20)'); grad.addColorStop(1, 'rgba(20,40,60,.08)'); }
+    else { grad.addColorStop(0, 'rgba(255,170,120,.34)'); grad.addColorStop(0.4, 'rgba(255,150,170,.10)'); grad.addColorStop(1, 'rgba(10,8,30,.20)'); }
     ctx.fillStyle = grad; ctx.beginPath();
     ctx.moveTo(top.cx - top.half, horizon); ctx.lineTo(top.cx + top.half, horizon);
     ctx.lineTo(bot.cx + bot.half, H); ctx.lineTo(bot.cx - bot.half, H);
@@ -1224,12 +1335,12 @@ function draw(usingNitro) {
       const pA = project(Math.max(0, d0), side * 1.52), pB = project(Math.max(0, d1), side * 1.52);
       const hA = pA.p * H * 0.075, hB = pB.p * H * 0.075;
       const seg = Math.floor((me.progress + d0) / 18);
-      ctx.fillStyle = seg % 2 ? '#b9b4ac' : '#a49e96';
+      ctx.fillStyle = costa ? (seg % 2 ? '#eceff1' : '#cfd8dc') : (seg % 2 ? '#b9b4ac' : '#a49e96');
       ctx.beginPath();
       ctx.moveTo(pA.x, pA.y); ctx.lineTo(pA.x, pA.y - hA);
       ctx.lineTo(pB.x, pB.y - hB); ctx.lineTo(pB.x, pB.y);
       ctx.closePath(); ctx.fill();
-      ctx.fillStyle = seg % 2 ? '#e53935' : '#f5f2ec'; // faixa superior
+      ctx.fillStyle = costa ? (seg % 2 ? '#00acc1' : '#ffffff') : (seg % 2 ? '#e53935' : '#f5f2ec'); // faixa superior
       ctx.beginPath();
       ctx.moveTo(pA.x, pA.y - hA); ctx.lineTo(pA.x, pA.y - hA * 0.78);
       ctx.lineTo(pB.x, pB.y - hB * 0.78); ctx.lineTo(pB.x, pB.y - hB);
@@ -1262,7 +1373,10 @@ function draw(usingNitro) {
   for (const d of drawables) {
     if (d.kind === 'side') {
       const roll = hash(d.seg * 17 + (d.side > 0 ? 3 : 0));
-      if (roll < 0.68) { // prédio clássico colado na calçada
+      if (costa) { // palmeiras, árvores e placas da orla
+        const pr = project(Math.max(0, d.dist), d.side * 1.72);
+        drawSideObject(roll < 0.55 ? 5 : roll < 0.8 ? 0 : 2, pr.x, pr.y, pr.p * H / 320, d.seg);
+      } else if (roll < 0.68) { // prédio clássico colado na calçada
         const pr = project(Math.max(0, d.dist), d.side * 2.05);
         const bh = pr.p * H * 1.05, bw = bh * 320 / 460 * 1.55;
         if (bh > 3) {
@@ -1281,7 +1395,7 @@ function draw(usingNitro) {
       }
     } else if (d.kind === 'fortress') {
       const pr = project(Math.max(0, d.dist), d.side * 2.35);
-      drawCastle(pr.x - pr.p * W * 0.20, pr.y, Math.max(0.03, pr.p * H / 165), 'rgba(96,72,66,.97)');
+      drawCastle(pr.x - pr.p * W * 0.20, pr.y, Math.max(0.03, pr.p * H / 165), costa ? 'rgba(120,144,156,.97)' : 'rgba(96,72,66,.97)');
     } else if (d.kind === 'bridge') {
       const pr = project(d.dist, 0);
       drawBridge(pr.cx, pr.y, pr.half, Math.max(0.02, pr.p * H / 620));

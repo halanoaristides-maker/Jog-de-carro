@@ -116,3 +116,43 @@ body.racing #game{width:100%;height:100%;aspect-ratio:auto;border:none;border-ra
 #rotateMenu b{font-size:27px}
 #rotateMenu button{width:auto;margin-top:16px;padding:12px 22px}
 @media (orientation:portrait){body:not(.racing):not(.portrait-ok) #rotateMenu{display:flex}}
+
+/* ===== abas da tela de início (horizontal) ===== */
+#soundHint{font-size:12px;color:#ffd54a;background:#2a2410;border:1px solid #6b5a1e;padding:5px 10px;border-radius:20px;white-space:nowrap;animation:soundPulse 1.6s ease-in-out infinite}
+@keyframes soundPulse{0%,100%{opacity:1}50%{opacity:.55}}
+#panel{display:flex;flex-direction:column;gap:8px}
+#tabs{display:flex;gap:6px;flex:none}
+#tabs .tab{flex:1;padding:9px 4px;font-size:clamp(12px,2.6vh,15px);font-weight:700;border-radius:11px;background:#151532;border:1.5px solid #2a2a55;color:#aab;white-space:nowrap}
+#tabs .tab.active{background:linear-gradient(90deg,#ff2e88,#ff7a00);border-color:transparent;color:#fff;box-shadow:0 3px 14px rgba(255,46,136,.4)}
+.tabPage{display:none;flex:1;min-height:0;flex-direction:column;gap:8px}
+.tabPage.active{display:flex}
+.tabPage .card{flex:1}
+#page-amigos{flex-direction:row}
+#friendsCard{flex:1}
+#chatCard{flex:1.25}
+#page-carros #cars{grid-template-columns:repeat(3,1fr)}
+#maps{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mapCard{border:2.5px solid #2a2a55;border-radius:13px;overflow:hidden;cursor:pointer;background:#101028}
+.mapCard.sel{border-color:#00e5ff;box-shadow:0 0 0 2px rgba(0,229,255,.35),0 6px 18px rgba(0,0,0,.45)}
+.mapThumb{height:clamp(64px,20vh,120px);display:flex;align-items:flex-end;padding:8px;font-size:clamp(20px,5vh,30px);text-shadow:0 2px 8px rgba(0,0,0,.6)}
+.mapThumb.cidade{background:linear-gradient(180deg,#2b3a7a 0%,#e56a7a 55%,#ff9d5c 78%,#3d3249 79%)}
+.mapThumb.costa{background:linear-gradient(180deg,#4fc3f7 0%,#b3e5fc 45%,#29b6f6 58%,#ffe0b2 72%,#43a047 100%)}
+.mapInfo{padding:8px 11px}
+.mapInfo b{display:block;font-size:14.5px}
+.mapInfo small{color:#99a;font-size:11.5px;line-height:1.3;display:block;margin-top:2px}
+.mapInfo .mapSel{color:#00e5ff;font-weight:800;font-size:12px}
+#creditsCard{text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;background:radial-gradient(ellipse at 50% 0%,#2a1a4d,#151532 65%)}
+.creditsArt{font-size:clamp(30px,9vh,52px)}
+#creditsCard h2{font-size:clamp(19px,5.5vh,30px);letter-spacing:2px}
+#creditsCard h2 span{color:#00e5ff}
+.creditsBy{font-size:clamp(16px,4.5vh,23px)}
+.creditsBy b{color:#ffd54a}
+#creditsCard p{color:#cdd;max-width:560px;line-height:1.45;font-size:clamp(12px,2.8vh,14.5px)}
+.creditsVer{color:#8ab!important}
+@media (max-height:500px){
+  #tabs .tab{padding:6px 3px}
+  #soundHint{font-size:11px;padding:4px 8px}
+  .mapThumb{height:56px}
+  #page-amigos .hint{display:block}
+}
+@media (max-width:760px){#page-carros #cars{grid-template-columns:1fr 1fr}#maps{grid-template-columns:1fr 1fr}}
