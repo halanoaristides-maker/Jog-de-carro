@@ -270,6 +270,48 @@ function shade(hex, amt) { // amt -1..1
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 
+// ---------- traçado da pista: retas longas + curvas espaçadas ----------
+// Mesmo traçado nos 2 mapas. Curvas bem definidas (entrada/saída suaves),
+// resto é reta pra acelerar. A geometria (heading/x/y) é pré-computada e
+// alimenta o desenho da pista, a força centrífuga, as setas e o minimapa.
+const TRACK_LEN = 4200; // metros do traçado desenhado (escala se raceLength mudar)
+const TRACK_CURVES = [ // [início, fim, direção (+1 direita / -1 esquerda), curvatura rad/m]
+  [620, 980, 1, 0.0030],
+  [1420, 1780, -1, 0.0032],
+  [2180, 2580, 1, 0.0036],
+  [3020, 3380, -1, 0.0030],
+];
+const smooth01 = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+function curvatureAt(s) { // s em metros da corrida
+  const m = clamp(s, 0, raceLength) * TRACK_LEN / raceLength;
+  let k = 0;
+  for (const [a, b, dir, peak] of TRACK_CURVES)
+    if (m > a - 90 && m < b + 90) k += dir * peak * smooth01((m - a) / 90) * smooth01((b - m) / 90);
+  return k;
+}
+const trackPts = []; // {x, y, h} a cada 10 m do traçado desenhado
+{
+  let x = 0, y = 0, h = 0;
+  for (let m = 0; m <= TRACK_LEN; m += 10) {
+    trackPts.push({ x, y, h });
+    const k = curvatureAt(m * raceLength / TRACK_LEN);
+    h += k * 10; x += Math.sin(h) * 10; y += Math.cos(h) * 10;
+  }
+}
+function trackPoint(s, out) { // s em metros da corrida → ponto do traçado
+  const m = clamp(s, 0, raceLength) * TRACK_LEN / raceLength;
+  const i = Math.min(trackPts.length - 2, Math.floor(m / 10)), f = m / 10 - i;
+  const a = trackPts[i], b = trackPts[i + 1];
+  out.x = a.x + (b.x - a.x) * f; out.y = a.y + (b.y - a.y) * f; out.h = a.h + (b.h - a.h) * f;
+  return out;
+}
+const _tp0 = {}, _tp1 = {};
+function lateralAhead(s, dist) { // desvio lateral (m) do traçado a `dist` metros à frente
+  trackPoint(s, _tp0); trackPoint(s + dist, _tp1);
+  const dx = _tp1.x - _tp0.x, dy = _tp1.y - _tp0.y;
+  return dx * Math.cos(_tp0.h) - dy * Math.sin(_tp0.h);
+}
+
 // ---------- sprites de supercarro (pré-renderizados, arte original) ----------
 // Vista traseira 3/4 levemente de cima, como nos arcades: aerofólio, vidro,
 // lanternas com glow, difusor, escapamentos, rodas largas e reflexos.
@@ -626,12 +668,18 @@ function audioInit() {
   // SEM loop de drift: um único loop (o motor) durante a corrida. O chiado de
   // pneu virou efeito curto com cooldown grande (pool de 1 elemento, abaixo).
   // pool de elementos por efeito: permite sons sobrepostos sem cortar o anterior
-  for (const name of ['click', 'coin', 'beep', 'beep-final', 'nitro', 'whoosh', 'crash', 'fanfare', 'drift']) {
+  // sem nitro/whoosh/drift: na corrida só motor + batida
+  for (const name of ['click', 'coin', 'beep', 'beep-final', 'crash', 'fanfare']) {
     AudioSys.pools[name] = [makeAudio(`audio/${name}.mp3`, { volume: 0.9 })]; // 1 elemento por efeito: mínimo de decodificadores
     AudioSys.pools[name].idx = 0;
   }
 }
 audioInit();
+let audioPreloaded = false;
+function preloadAllAudio() { // carrega/decodifica TUDO no menu: nada disso durante a corrida
+  if (audioPreloaded) return; audioPreloaded = true;
+  for (const el of allAudioEls()) { try { el.load(); } catch (e) {} }
+}
 function allAudioEls() {
   return [...Object.values(AudioSys.els), ...Object.values(AudioSys.pools).flat()];
 }
@@ -650,6 +698,7 @@ function tryPlay(el) {
   onAudioUnlocked(); return Promise.resolve(true);
 }
 function onAudioUnlocked() {
+  preloadAllAudio();
   const first = !AudioSys.unlocked;
   AudioSys.unlocked = true;
   refreshSoundHint();
@@ -661,7 +710,7 @@ function onAudioUnlocked() {
 // Chamado em TODO gesto até o primeiro play() resolver (iOS exige gesto do usuário).
 function unlockAudio() {
   if (!save.sound) { refreshSoundHint(); return; }
-  audioInit();
+  audioInit(); preloadAllAudio(); // decodifica tudo ainda no menu
   if (AudioSys.unlocked) {
     // já liberado: garante que o que deveria estar tocando, está
     if (AudioSys.mode === 'menu' && AudioSys.els.menu.paused && !document.hidden) tryPlay(AudioSys.els.menu);
@@ -686,12 +735,10 @@ function sfxClick() { playSfx('click', 0.6); }
 function sfxCoin() { playSfx('coin', 0.8); }
 function sfxCrash() {
   const now = performance.now();
-  if (now - AudioSys.lastCrashAt < 650) return;
+  if (now - AudioSys.lastCrashAt < 1200) return;
   AudioSys.lastCrashAt = now;
   playSfx('crash', 1);
 }
-function sfxWhoosh() { const n = performance.now(); if (n - AudioSys.lastWhooshAt < 950) return; AudioSys.lastWhooshAt = n; playSfx('whoosh', 0.8); }
-function sfxNitro() { const n = performance.now(); if (n - AudioSys.lastNitroAt < 1500) return; AudioSys.lastNitroAt = n; playSfx('nitro', 0.95); }
 function sfxBeep(final) { playSfx(final ? 'beep-final' : 'beep', 0.9); }
 function sfxFanfare() { playSfx('fanfare', 0.95); }
 // --- música do menu: arquivo em loop; some na corrida (motor assume) ---
@@ -711,42 +758,40 @@ function setMusicMode(mode) {
   AudioSys.mode = mode;
   audioInit();
   if (!save.sound) { refreshSoundHint(); return; }
-  if (mode === 'race') fadeMusic(0);
+  if (mode === 'race') { clearInterval(musicFade); musicFade = null; AudioSys.els.menu.pause(); } // pausa já: zero decodificação da música durante a corrida
   else if (AudioSys.unlocked && !document.hidden) { tryPlay(AudioSys.els.menu); fadeMusic(0.55); }
   refreshSoundHint();
 }
 // --- motor + drift: loops de áudio, tom via playbackRate conforme a velocidade ---
+const ENGINE_RATES = [0.85, 1.15, 1.45]; // 3 degraus raros de tom (sem playbackRate contínuo)
 function engineStart() {
   AudioSys.wantEngine = true;
   audioInit();
   if (!save.sound || !AudioSys.unlocked) return; // entra assim que o som liberar
-  if (AudioSys.els.engine.paused) tryPlay(AudioSys.els.engine);
-  // drift não tem loop: é efeito curto com cooldown (ver engineUpdate)
-}
-function engineUpdate(speed, nitroOn, drifting, braking) {
-  if (nitroOn && !AudioSys.wasNitro) sfxNitro(); // borda do nitro: checagem barata, sem throttle
-  AudioSys.wasNitro = !!nitroOn;
-  if (!save.sound || !AudioSys.unlocked || !AudioSys.els.engine) return;
-  // Throttle agressivo: no máximo ~4 ajustes/s no <audio> do motor, em
-  // degraus grandes (tom 0.08, volume 0.1). Mexer em playbackRate/volume a
-  // cada frame fazia o iPhone reamostrar o som sem parar e travar a corrida.
-  const now = performance.now();
-  if (now - AudioSys.lastAudioAt < 250) return;
-  AudioSys.lastAudioAt = now;
   const eng = AudioSys.els.engine;
-  const rate = Math.round(Math.min(1.8, 0.65 + speed / 270 + (nitroOn ? 0.12 : 0)) / 0.08) * 0.08;
-  if (Math.abs(rate - AudioSys.lastRate) >= 0.079) { eng.playbackRate = rate; AudioSys.lastRate = rate; }
-  const engVol = (racing || countdownOn) ? Math.round(Math.min(0.75, 0.4 + speed / 800) / 0.1) * 0.1 : 0;
-  if (Math.abs(engVol - AudioSys.lastEngVol) >= 0.099) { eng.volume = engVol; AudioSys.lastEngVol = engVol; }
-  // drift: efeito CURTO com cooldown de 1,4s (sem loop separado decodificando)
-  if ((drifting || (braking && speed > 110)) && now - AudioSys.lastDriftAt > 1400) {
-    AudioSys.lastDriftAt = now; playSfx('drift', 0.32);
+  eng.volume = 0.55; // volume FIXO durante a corrida (nada de ajustar por frame)
+  AudioSys.engineStep = 0; eng.playbackRate = ENGINE_RATES[0];
+  if (eng.paused) tryPlay(eng);
+}
+function engineUpdate(speed) {
+  if (!save.sound || !AudioSys.unlocked || !AudioSys.els.engine) return;
+  // Checagem no máximo 1x/s e o tom só muda ao cruzar um degrau de velocidade
+  // (no máximo 2-3 trocas por corrida inteira). Sem efeito de nitro/drift/
+  // quase-batida durante a corrida: só motor + batida (+ chegada fora dela).
+  const now = performance.now();
+  if (now - AudioSys.lastAudioAt < 1000) return;
+  AudioSys.lastAudioAt = now;
+  const cur = AudioSys.engineStep;
+  const step = speed < 95 ? 0 : speed < 195 ? 1 : 2; // histerese nos degraus
+  if (step !== cur && now - (AudioSys.lastStepAt || 0) > 8000) { // troca no máximo a cada 8s
+    AudioSys.engineStep = step; AudioSys.lastStepAt = now;
+    AudioSys.els.engine.playbackRate = ENGINE_RATES[step];
   }
 }
 function engineStop() {
   AudioSys.wantEngine = false;
   AudioSys.wasNitro = false;
-  AudioSys.lastRate = AudioSys.lastEngVol = -1;
+  AudioSys.engineStep = -1;
   if (!AudioSys.els.engine) return;
   if (!AudioSys.els.engine.paused) AudioSys.els.engine.pause();
 }
@@ -801,6 +846,7 @@ function startCountdown(sec) {
   enterRaceMode();
   setMusicMode('race'); engineStart();
   countdownOn = true; countdownStartAt = performance.now(); countdownTotal = sec;
+  minimapBg = null; drawMinimap();
   const cd = $('countdown'); cd.classList.remove('hidden');
   let n = sec;
   const showNum = v => { sfxBeep(v === 'VAI!'); cd.textContent = v; cd.classList.remove('pop'); void cd.offsetWidth; cd.classList.add('pop'); };
@@ -821,6 +867,51 @@ function fmtTime(ms) {
   return `${String(m).padStart(2, '0')}:${(s - m * 60).toFixed(2).padStart(5, '0')}`;
 }
 
+// ---------- minimapa (trajeto pré-renderizado; só os pontos se movem) ----------
+const minimapEl = $('minimap'), minimapCtx = minimapEl ? minimapEl.getContext('2d') : null;
+let minimapBg = null, minimapBgFor = -1;
+function minimapPoint(s, w, h) {
+  const pt = trackPoint(s, _tp1);
+  const b = minimapBg.bounds;
+  return [b.pad + (pt.x - b.minX) * b.k, h - b.pad - (pt.y - b.minY) * b.k];
+}
+function buildMinimapBg(w, h) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+  for (const pt of trackPts) { minX = Math.min(minX, pt.x); maxX = Math.max(maxX, pt.x); minY = Math.min(minY, pt.y); maxY = Math.max(maxY, pt.y); }
+  const pad = 14, k = Math.min((w - pad * 2) / (maxX - minX || 1), (h - pad * 2) / (maxY - minY || 1));
+  minimapBg = { canvas: c, bounds: { minX, minY, k, pad } };
+  minimapBgFor = raceLength;
+  const xy = s => minimapPoint(s, w, h);
+  g.lineJoin = g.lineCap = 'round';
+  for (const [lw, col] of [[9, 'rgba(255,255,255,.85)'], [5, '#26304a']]) {
+    g.strokeStyle = col; g.lineWidth = lw; g.beginPath();
+    for (let s = 0; s <= raceLength; s += 20) { const [x, y] = xy(s); s === 0 ? g.moveTo(x, y) : g.lineTo(x, y); }
+    g.stroke();
+  }
+  const [sx, sy] = xy(0), [fx, fy] = xy(raceLength);
+  g.fillStyle = '#00e676'; g.beginPath(); g.arc(sx, sy, 5, 0, 7); g.fill();
+  g.fillStyle = '#fff'; g.strokeStyle = '#111'; g.lineWidth = 1.5;
+  g.beginPath(); g.arc(fx, fy, 5.5, 0, 7); g.fill(); g.stroke();
+  g.fillStyle = '#111'; g.beginPath(); g.arc(fx, fy, 2.2, 0, 7); g.fill();
+}
+function drawMinimap() {
+  if (!minimapCtx) return;
+  const w = minimapEl.width, h = minimapEl.height;
+  if (!minimapBg || minimapBgFor !== raceLength) buildMinimapBg(w, h);
+  minimapCtx.clearRect(0, 0, w, h);
+  minimapCtx.drawImage(minimapBg.canvas, 0, 0);
+  for (const r of rivals.values()) {
+    const [x, y] = minimapPoint(r.progress, w, h);
+    minimapCtx.fillStyle = /^#[0-9a-f]{6}$/i.test(r.color || '') ? r.color : '#fff';
+    minimapCtx.strokeStyle = 'rgba(0,0,0,.6)'; minimapCtx.lineWidth = 1.2;
+    minimapCtx.beginPath(); minimapCtx.arc(x, y, 4.5, 0, 7); minimapCtx.fill(); minimapCtx.stroke();
+  }
+  const [mx, my] = minimapPoint(me.progress, w, h);
+  minimapCtx.fillStyle = '#ffd54a'; minimapCtx.strokeStyle = '#fff'; minimapCtx.lineWidth = 2.2;
+  minimapCtx.beginPath(); minimapCtx.arc(mx, my, 6.5, 0, 7); minimapCtx.fill(); minimapCtx.stroke();
+}
 const hudEls = { pos: $('hudPos'), dist: $('hudDist'), speed: $('hudSpeed'), time: $('hudTime'), nitroFill: $('nitroFill'), nitroBar: $('nitroBar'), ranking: $('ranking') };
 const hudCache = {}; let lastHudAt = 0;
 function spawnParticle(p) { if (particles.length < 120) particles.push(p); }
@@ -856,6 +947,9 @@ function loop(t) {
     const prevLane = me.lane;
     me.lane = clamp(me.lane + steer * dt * (1.6 + me.speed / 160), -1.45, 1.45);
     me.steerVel = lerp(me.steerVel, dt > 0 ? (me.lane - prevLane) / dt : 0, 0.35);
+    // força centrífuga: na reta nada empurra; na curva o carro é jogado pra fora
+    const curvNow = curvatureAt(me.progress);
+    if (curvNow) me.lane = clamp(me.lane - curvNow * Math.pow(me.speed / 3.6, 2) * 0.016 * dt, -1.45, 1.45);
     me.progress += me.speed / 3.6 * dt;
     // colisão / quase-batida com trânsito
     for (const tr of traffic) {
@@ -870,7 +964,7 @@ function loop(t) {
           me.nitro = Math.min(100, me.nitro + 7);
           burstSparks(W / 2 + Math.sign(tr.lane - me.lane || 1) * W * 0.10, H * 0.86, 10);
           spawnParticle({ type: 'ring', x: W / 2, y: H * 0.80, vx: 0, vy: -40, life: 0.45, t: 0, size: W * 0.06 });
-          spawnPopup('QUASE! +NITRO', '#00e5ff'); sfxWhoosh();
+          spawnPopup('QUASE! +NITRO', '#00e5ff');
         }
       }
       if (d < -30) { tr.at = me.progress + 900 + Math.random() * 600; tr.lane = (Math.random() * 2 - 1) * 1.1; tr.passed = false; }
@@ -902,7 +996,7 @@ function loop(t) {
         vx: (Math.random() * 2 - 1) * 60, vy: -30 - Math.random() * 60,
         life: 0.5 + Math.random() * 0.4, t: 0, size: 8 + Math.random() * 14 });
     }
-    engineUpdate(me.speed, usingNitro, drifting, braking);
+    engineUpdate(me.speed);
     if (usingNitro && (frameCount % 3) === 0) { // chamas a cada 3 frames: bem menos partículas
       for (const s of [-1, 1]) for (const o of [0.20, 0.275]) spawnParticle({
         type: 'flame', x: W / 2 + s * carW * o, y: carY - H * 0.055,
@@ -918,7 +1012,7 @@ function loop(t) {
       spawnFirework(W, H); spawnFirework(W, H); spawnFirework(W, H);
     }
   }
-  if (countdownOn) engineUpdate(28 + clamp((performance.now() - countdownStartAt) / (countdownTotal * 1000), 0, 1) * 55, false, false, false);
+  if (countdownOn) engineUpdate(60);
   // inclinação suave + vibração em alta velocidade
   const targetTilt = clamp(me.steerVel * 0.045, -0.085, 0.085);
   me.tilt = lerp(me.tilt, targetTilt, 0.16);
@@ -949,6 +1043,7 @@ function loop(t) {
     const timeTxt = fmtTime(raceElapsed);
     if (hudCache.time !== timeTxt) { hudEls.time.textContent = timeTxt; hudCache.time = timeTxt; }
     hudEls.nitroFill.style.width = me.nitro + '%';
+    drawMinimap(); // junto do HUD (5x/s), trajeto pré-renderizado
     hudEls.nitroBar.classList.toggle('full', me.nitro > 92);
     if (t - (hudCache.rowsAt || 0) >= 1000) { // ranking 1x/s: sem alocar array/string à toa
       hudCache.rowsAt = t;
@@ -1268,12 +1363,12 @@ function draw(usingNitro) {
   // relevo: o horizonte sobe/desce com as colinas da pista
   const hill = Math.sin(me.progress / 520) * H * 0.030 + Math.sin(me.progress / 211 + 1.7) * H * 0.010;
   const horizon = H * 0.365 + hill; // câmera mais baixa e perto do carro = mais 3D
-  const curve = Math.sin(me.progress / 380) * W * 0.125 + Math.sin(me.progress / 910 + 1.3) * W * 0.045;
+  const curve = lateralAhead(me.progress, 300) * W * 0.0016; // reta = 0; curva = desvio real do traçado
   const shX = shake ? (Math.random() * 2 - 1) * shake * 9 : 0;
   const shY = shake ? (Math.random() * 2 - 1) * shake * 6 : 0;
   ctx.save();
   // balanço lateral da câmera + inclinação da pista (banking) nas curvas
-  const bank = clamp(me.tilt * 0.38 + Math.cos(me.progress / 380) * 0.014 * speedK, -0.04, 0.04);
+  const bank = clamp(me.tilt * 0.38 - curvatureAt(me.progress + 40) * 5.5 * speedK, -0.04, 0.04);
   const swayX = shX - me.steerVel * W * 0.010 - me.lane * W * 0.005;
   const bobY = shY + Math.sin(me.progress * 2.1) * speedK * H * 0.0022;
   ctx.translate(W / 2 + swayX, H * 0.92 + bobY);
@@ -1371,11 +1466,19 @@ function draw(usingNitro) {
   // ----- projeção -----
   const VIEW = 320;
   // objetos reutilizados: zero alocação nos loops quentes do desenho
+  // desvio lateral do traçado por distância (tabela 0..320m, 1x por frame)
+  const latTab = draw._latTab || (draw._latTab = new Float32Array(33));
+  for (let i = 0; i <= 32; i++) latTab[i] = lateralAhead(me.progress, i * 10);
+  const latAt = dist => {
+    const f = clamp(dist, 0, 320) / 10, i = Math.min(31, Math.floor(f));
+    return latTab[i] + (latTab[i + 1] - latTab[i]) * (f - i);
+  };
   const geom = (p, out) => { // p: 0 horizonte → 1 embaixo da tela
     out.t = Math.pow(p, 1 / 2.35);
     // FOV abre com velocidade e nitro: a pista "alarga" embaixo da câmera
     out.half = lerp(W * 0.014, W * (0.50 + fovKick * 0.045 + speedK * 0.035), p);
-    out.cx = W / 2 + curve * (1 - p) - me.lane * out.half * 0.60;
+    const dist = VIEW * (1 - out.t);
+    out.cx = W / 2 + latAt(dist) * W * 0.0016 - me.lane * out.half * 0.60;
     // relevo: cristas/vales deslocam o meio da pista (subidas e descidas)
     out.y = horizon + p * (H - horizon) + Math.sin(me.progress / 430 + (1 - p) * 2.6) * H * 0.10 * p * (1 - p);
     return out;
@@ -1581,10 +1684,9 @@ function draw(usingNitro) {
 
   // setas verdes luminosas indicando a curva à frente
   {
-    const curveAhead = Math.sin((me.progress + 190) / 380) * W * 0.125 + Math.sin((me.progress + 190) / 910 + 1.3) * W * 0.045;
-    const bend = curveAhead - curve;
-    if (Math.abs(bend) > W * 0.016) {
-      const dir = Math.sign(bend);
+    const curvAhead = curvatureAt(me.progress + 170);
+    if (Math.abs(curvAhead) > 0.0012) { // setas só nas curvas de verdade
+      const dir = Math.sign(curvAhead);
       for (let i = 0; i < 3; i++) {
         const pr = project(105 + i * 55, -dir * 1.30, _pr);
         const s2 = Math.max(4, pr.p * H * 0.085);
