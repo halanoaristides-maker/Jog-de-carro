@@ -61,8 +61,12 @@ persist(); renderGarage();
 let ws, myId = null, roomCode = null, isHost = false, lobbyPlayers = [], raceLength = 4200, roomMap = null;
 const rivals = new Map(); // id -> {name, progress, speed, lane, color, finished, place}
 function connect() {
-  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  ws = new WebSocket(`${proto}://${location.host}`);
+  // Na web/PWA/TWA o servidor é o próprio host da página. No app nativo
+  // (Capacitor, arquivos locais), conecta no servidor público do jogo.
+  const inNativeApp = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  const proto = inNativeApp || location.protocol === 'https:' ? 'wss' : 'ws';
+  const host = inNativeApp ? 'jog-de-carro.onrender.com' : location.host;
+  ws = new WebSocket(`${proto}://${host}`);
   ws.onopen = () => $('connStatus').textContent = '✅ Conectado ao servidor.';
   ws.onclose = () => { $('connStatus').textContent = '❌ Desconectado. Recarregue a página.'; };
   ws.onmessage = ev => handle(JSON.parse(ev.data));
@@ -115,7 +119,27 @@ const COIN_PACKS = [
   { id: 'pack-40000', coins: 40000, priceBRL: 99.99, tag: '👑 Pra zerar a garagem' },
 ];
 const fmtBRL = v => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+// PLATAFORMA DE VENDA — flag simples para as lojas de aplicativos.
+// Nas versões da Play Store/App Store, moedas virtuais SÓ podem ser vendidas
+// pelo sistema oficial da loja (Google Play Billing / Apple IAP, taxa de
+// 15-30%): Mercado Pago vale apenas na versão web/PWA. O empacotamento das
+// lojas marca a plataforma via ?platform=play|appstore, via Capacitor
+// (window.Capacitor) ou via TWA (document.referrer android-app://...).
+const STORE_PLATFORM = (() => {
+  const q = new URLSearchParams(location.search).get('platform');
+  if (q === 'play' || q === 'appstore') return q;
+  if (window.Capacitor && window.Capacitor.getPlatform) {
+    const cp = window.Capacitor.getPlatform();
+    if (cp === 'android') return 'play';
+    if (cp === 'ios') return 'appstore';
+  }
+  if (document.referrer.startsWith('android-app://')) return 'play';
+  return 'web';
+})();
+const IN_STORE_APP = STORE_PLATFORM !== 'web';
 function renderShop() {
+  const hint = $('shopHint');
+  if (hint && IN_STORE_APP) hint.innerHTML = 'As moedas compradas servem pra comprar os carros da aba 🚗 Carros. Nesta versão, a compra é feita pelo sistema oficial da loja do seu aparelho — <b>em breve</b>. Nenhum dado de cartão é pedido dentro do jogo.';
   const sc = $('shopCoins'); if (sc) sc.textContent = save.coins.toLocaleString('pt-BR');
   $('packs').innerHTML = COIN_PACKS.map(p => `
     <div class="pack">
@@ -140,7 +164,15 @@ function renderShop() {
 function startCheckout(pack) {
   const msg = $('shopMsg');
   msg.classList.remove('hidden');
-  msg.innerHTML = `🛒 O pacote de <b>🪙 ${pack.coins.toLocaleString('pt-BR')} moedas</b> por <b>${fmtBRL(pack.priceBRL)}</b> ainda não pode ser comprado: falta conectar a conta de pagamentos do Halano (Mercado Pago) pra receber via Pix ou cartão. Assim que estiver ativa, a compra abre aqui — sem pedir dado de cartão dentro do jogo. Por enquanto, dá pra ganhar moedas correndo: 1º lugar paga 800! 🏁`;
+  if (IN_STORE_APP) {
+    // Versão de loja: aqui entrará Google Play Billing (Android) ou
+    // Apple IAP (iOS) com os produtos cadastrados no console da loja.
+    // Nunca direcionar para pagamento externo (Mercado Pago/Pix) daqui:
+    // as lojas proíbem e podem remover o app.
+    msg.innerHTML = `🛒 O pacote de <b>🪙 ${pack.coins.toLocaleString('pt-BR')} moedas</b> estará disponível em breve pelo sistema de compras oficial da loja. Por enquanto, dá pra ganhar moedas correndo: 1º lugar paga 800! 🏁`;
+  } else {
+    msg.innerHTML = `🛒 O pacote de <b>🪙 ${pack.coins.toLocaleString('pt-BR')} moedas</b> por <b>${fmtBRL(pack.priceBRL)}</b> ainda não pode ser comprado: falta conectar a conta de pagamentos do Halano (Mercado Pago) pra receber via Pix ou cartão. Assim que estiver ativa, a compra abre aqui — sem pedir dado de cartão dentro do jogo. Por enquanto, dá pra ganhar moedas correndo: 1º lugar paga 800! 🏁`;
+  }
   sfxClick();
 }
 renderShop();
