@@ -30,6 +30,8 @@ const rooms = new Map(); // code -> { code, players: Map(id->player), racing, st
 let nextId = 1;
 
 const RACE_LENGTH = 4200; // metros
+const MAPS = ['cidade', 'costa']; // mapas jogáveis (cliente antigo ignora o campo)
+const cleanMap = m => MAPS.includes(m) ? m : 'cidade';
 
 function makeCode() {
   const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -44,7 +46,7 @@ function broadcast(room, obj, exceptId) {
 }
 function lobbyState(room) {
   return {
-    type: 'lobby', code: room.code, racing: room.racing,
+    type: 'lobby', code: room.code, racing: room.racing, map: room.map || 'cidade',
     players: [...room.players.values()].map(p => ({ id: p.id, name: p.name, host: p.host, car: p.car, color: p.color, ready: p.ready })),
   };
 }
@@ -72,7 +74,7 @@ wss.on('connection', (ws) => {
       me.color = clean(msg.color, 20) || '#ff2e88';
       let room;
       if (msg.type === 'create_room') {
-        room = { code: makeCode(), players: new Map(), racing: false, startedAt: 0, finished: [] };
+        room = { code: makeCode(), players: new Map(), racing: false, startedAt: 0, finished: [], map: cleanMap(msg.map) };
         rooms.set(room.code, room);
         me.host = true;
       } else {
@@ -84,7 +86,7 @@ wss.on('connection', (ws) => {
       if (me.room) leaveRoom(me);
       me.room = room; me.ready = false;
       room.players.set(me.id, me);
-      send(ws, { type: 'joined', code: room.code, id: me.id, host: me.host, raceLength: RACE_LENGTH });
+      send(ws, { type: 'joined', code: room.code, id: me.id, host: me.host, raceLength: RACE_LENGTH, map: room.map || 'cidade' });
       broadcast(room, lobbyState(room));
       broadcast(room, { type: 'system', text: `${me.name} entrou na sala.` }, me.id);
       return;
@@ -97,6 +99,12 @@ wss.on('connection', (ws) => {
       me.car = clean(msg.car, 30) || me.car;
       me.color = clean(msg.color, 20) || me.color;
       broadcast(room, lobbyState(room));
+    } else if (msg.type === 'set_map') {
+      if (!me.host) return send(ws, { type: 'error', message: 'Só o dono da sala pode trocar o mapa.' });
+      if (room.racing) return;
+      room.map = cleanMap(msg.map);
+      broadcast(room, lobbyState(room));
+      broadcast(room, { type: 'system', text: `🗺️ Mapa da partida: ${room.map === 'costa' ? 'Costa Ensolarada' : 'Cidade Europeia ao Entardecer'}.` });
     } else if (msg.type === 'ready') {
       me.ready = !!msg.ready;
       broadcast(room, lobbyState(room));
@@ -114,8 +122,8 @@ wss.on('connection', (ws) => {
       if (room.racing) return;
       room.racing = true; room.finished = []; room.startedAt = Date.now();
       for (const p of room.players.values()) { p.progress = 0; p.speed = 0; p.lane = 0; p.finished = false; p.place = null; }
-      broadcast(room, { type: 'race_countdown', seconds: 3, raceLength: RACE_LENGTH });
-      setTimeout(() => { if (rooms.has(room.code)) broadcast(room, { type: 'race_start', at: Date.now() }); }, 3000);
+      broadcast(room, { type: 'race_countdown', seconds: 3, raceLength: RACE_LENGTH, map: room.map || 'cidade' });
+      setTimeout(() => { if (rooms.has(room.code)) broadcast(room, { type: 'race_start', at: Date.now(), map: room.map || 'cidade' }); }, 3000);
     } else if (msg.type === 'state') {
       if (!room.racing || me.finished) return;
       me.progress = Math.max(me.progress, Math.min(RACE_LENGTH, +msg.progress || 0));

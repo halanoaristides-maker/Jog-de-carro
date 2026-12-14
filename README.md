@@ -11,7 +11,17 @@ Jogo de corrida arcade estilo Asphalt, **multiplayer de verdade**: você cria um
 5. Controles: no celular, botões na tela (◀ ▶, FREIO, NITRO) — o jogo inteiro é na horizontal, desde o menu. No computador: setas ou A/D pra dirigir, **espaço** pro nitro, seta pra baixo ou S pra frear. Som no botão **🔊/🔇**.
 6. Ao terminar, você ganha moedas conforme a posição (1º = 800 … 8º = 80) e pode comprar carros melhores na garagem. Moedas, carros e cor ficam salvos no seu navegador.
 
-O chat fica no painel: escolha **Grupo da sala** ou um piloto específico pra mandar DM.
+## 🗂️ Abas da tela de início
+
+O menu é organizado em abas grandes, tudo na horizontal:
+
+- **🏁 Jogar** — nome do piloto, criar sala, entrar com código e iniciar a partida.
+- **👥 Amigos** — criar um grupo com amigos (sala) ou entrar com o código, e conversar: **chat em grupo** da sala e **conversas individuais (DM)** com cada piloto. O chat funciona dentro da sala, com quem estiver nela.
+- **🚗 Carros** — garagem completa, com o ícone de cada carro, cores, preços e moedas.
+- **🗺️ Mapa** — escolha do mapa da partida, com miniatura de cada um: **Cidade Europeia ao Entardecer** ou **Costa Ensolarada** (dia de sol, mar, praia, palmeiras, montanhas e ponte). O mapa escolhido pelo **dono da sala** vale pra corrida de todo mundo; quem entra vê o mapa atual.
+- **ℹ️ Créditos** — créditos do criador do jogo.
+
+**Som no iPhone:** enquanto o áudio estiver bloqueado pelo navegador, aparece o aviso **"🔊 Toque para ativar o som"** no topo — basta tocar em qualquer lugar da tela que a música e os efeitos liberam (se o iPhone estiver no silencioso, tire do silencioso também).
 
 ## 📱 Jogo todo na horizontal + som
 
