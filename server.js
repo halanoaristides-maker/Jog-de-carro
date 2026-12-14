@@ -1,0 +1,157 @@
+// Asfalto Neon Multiplayer — servidor Node.js + WebSocket (única dependência: ws)
+// Serve o cliente web (pasta public/) e sincroniza salas, corrida e chat.
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { WebSocketServer } = require('ws');
+
+const PORT = process.env.PORT || 3000;
+const PUBLIC = path.join(__dirname, 'public');
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
+
+const server = http.createServer((req, res) => {
+  let urlPath = decodeURIComponent(req.url.split('?')[0]);
+  if (urlPath === '/') urlPath = '/index.html';
+  const file = path.join(PUBLIC, urlPath);
+  if (!file.startsWith(PUBLIC)) { res.writeHead(403); return res.end('Forbidden'); }
+  fs.readFile(file, (err, data) => {
+    if (err) { res.writeHead(404); return res.end('Não encontrado'); }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
+    res.end(data);
+  });
+});
+
+const wss = new WebSocketServer({ server });
+const rooms = new Map(); // code -> { code, players: Map(id->player), racing, startedAt, finished: [] }
+let nextId = 1;
+
+const RACE_LENGTH = 4200; // metros
+
+function makeCode() {
+  const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  let code;
+  do { code = Array.from({ length: 5 }, () => chars[Math.floor(Math.random() * chars.length)]).join(''); }
+  while (rooms.has(code));
+  return code;
+}
+function send(ws, obj) { if (ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+function broadcast(room, obj, exceptId) {
+  for (const p of room.players.values()) if (p.id !== exceptId) send(p.ws, obj);
+}
+function lobbyState(room) {
+  return {
+    type: 'lobby', code: room.code, racing: room.racing,
+    players: [...room.players.values()].map(p => ({ id: p.id, name: p.name, host: p.host, car: p.car, color: p.color, ready: p.ready })),
+  };
+}
+function raceState(room) {
+  return {
+    type: 'race_state',
+    players: [...room.players.values()].map(p => ({
+      id: p.id, name: p.name, progress: Math.round(p.progress), speed: Math.round(p.speed),
+      lane: +p.lane.toFixed(2), car: p.car, color: p.color, finished: p.finished, place: p.place || null,
+    })),
+  };
+}
+
+wss.on('connection', (ws) => {
+  const me = { id: nextId++, ws, name: 'Piloto', room: null, host: false, car: 'vetor', color: '#ff2e88', ready: false, progress: 0, speed: 0, lane: 0, finished: false, place: null };
+  send(ws, { type: 'welcome', id: me.id });
+
+  ws.on('message', (raw) => {
+    let msg; try { msg = JSON.parse(raw); } catch { return; }
+    const clean = (s, n) => String(s || '').slice(0, n).trim();
+
+    if (msg.type === 'create_room' || msg.type === 'join_room') {
+      me.name = clean(msg.name, 20) || 'Piloto';
+      me.car = clean(msg.car, 30) || 'vetor';
+      me.color = clean(msg.color, 20) || '#ff2e88';
+      let room;
+      if (msg.type === 'create_room') {
+        room = { code: makeCode(), players: new Map(), racing: false, startedAt: 0, finished: [] };
+        rooms.set(room.code, room);
+        me.host = true;
+      } else {
+        room = rooms.get(clean(msg.code, 10).toUpperCase());
+        if (!room) return send(ws, { type: 'error', message: 'Sala não encontrada. Confira o código.' });
+        if (room.players.size >= 8) return send(ws, { type: 'error', message: 'Sala cheia (máx. 8 pilotos).' });
+        me.host = false;
+      }
+      if (me.room) leaveRoom(me);
+      me.room = room; me.ready = false;
+      room.players.set(me.id, me);
+      send(ws, { type: 'joined', code: room.code, id: me.id, host: me.host, raceLength: RACE_LENGTH });
+      broadcast(room, lobbyState(room));
+      broadcast(room, { type: 'system', text: `${me.name} entrou na sala.` }, me.id);
+      return;
+    }
+
+    const room = me.room;
+    if (!room) return;
+
+    if (msg.type === 'set_car') {
+      me.car = clean(msg.car, 30) || me.car;
+      me.color = clean(msg.color, 20) || me.color;
+      broadcast(room, lobbyState(room));
+    } else if (msg.type === 'ready') {
+      me.ready = !!msg.ready;
+      broadcast(room, lobbyState(room));
+    } else if (msg.type === 'chat_group') {
+      const text = clean(msg.text, 300); if (!text) return;
+      broadcast(room, { type: 'chat_group', fromId: me.id, from: me.name, text, at: Date.now() });
+    } else if (msg.type === 'chat_dm') {
+      const text = clean(msg.text, 300); if (!text) return;
+      const target = room.players.get(msg.toId);
+      if (!target) return send(ws, { type: 'error', message: 'Piloto não está mais na sala.' });
+      send(target.ws, { type: 'chat_dm', fromId: me.id, from: me.name, text, at: Date.now() });
+      send(ws, { type: 'chat_dm', fromId: me.id, from: me.name, toId: target.id, to: target.name, text, at: Date.now(), mine: true });
+    } else if (msg.type === 'start_race') {
+      if (!me.host) return send(ws, { type: 'error', message: 'Só o dono da sala pode iniciar a corrida.' });
+      if (room.racing) return;
+      room.racing = true; room.finished = []; room.startedAt = Date.now();
+      for (const p of room.players.values()) { p.progress = 0; p.speed = 0; p.lane = 0; p.finished = false; p.place = null; }
+      broadcast(room, { type: 'race_countdown', seconds: 3, raceLength: RACE_LENGTH });
+      setTimeout(() => { if (rooms.has(room.code)) broadcast(room, { type: 'race_start', at: Date.now() }); }, 3000);
+    } else if (msg.type === 'state') {
+      if (!room.racing || me.finished) return;
+      me.progress = Math.max(me.progress, Math.min(RACE_LENGTH, +msg.progress || 0));
+      me.speed = Math.max(0, Math.min(400, +msg.speed || 0));
+      me.lane = Math.max(-1.6, Math.min(1.6, +msg.lane || 0));
+      broadcast(room, raceState(room), me.id);
+    } else if (msg.type === 'finish') {
+      if (!room.racing || me.finished) return;
+      me.finished = true; me.progress = RACE_LENGTH;
+      me.place = room.finished.length + 1;
+      room.finished.push({ id: me.id, name: me.name, place: me.place, timeMs: Date.now() - room.startedAt });
+      broadcast(room, { type: 'player_finished', id: me.id, name: me.name, place: me.place });
+      broadcast(room, raceState(room));
+      if (room.finished.length >= room.players.size) endRace(room);
+    } else if (msg.type === 'leave_room') {
+      leaveRoom(me);
+      send(ws, { type: 'left' });
+    }
+  });
+
+  ws.on('close', () => leaveRoom(me));
+
+  function leaveRoom(p) {
+    const room = p.room; if (!room) return;
+    room.players.delete(p.id); p.room = null;
+    if (room.players.size === 0) { rooms.delete(room.code); return; }
+    if (p.host) { const next = room.players.values().next().value; next.host = true; }
+    broadcast(room, { type: 'system', text: `${p.name} saiu da sala.` });
+    broadcast(room, lobbyState(room));
+    if (room.racing && room.finished.length >= room.players.size) endRace(room);
+  }
+  function endRace(room) {
+    room.racing = false;
+    // Quem não terminou entra no resultado pela distância percorrida.
+    const rest = [...room.players.values()].filter(p => !p.finished).sort((a, b) => b.progress - a.progress);
+    const results = [...room.finished];
+    for (const p of rest) results.push({ id: p.id, name: p.name, place: results.length + 1, timeMs: null, progress: Math.round(p.progress) });
+    broadcast(room, { type: 'race_results', results });
+    broadcast(room, lobbyState(room));
+  }
+});
+
+server.listen(PORT, () => console.log(`Asfalto Neon Multiplayer rodando na porta ${PORT}`));

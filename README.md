@@ -1,1 +1,86 @@
-# Jog-de-carro
+# 🏎️ Asfalto Neon Multiplayer
+
+Jogo de corrida arcade estilo Asphalt, **multiplayer de verdade**: você cria uma sala, manda o código pros amigos, e todo mundo corre junto de qualquer celular ou computador, com chat em grupo, chat individual (DM), garagem, troca de cor e moedas por posição.
+
+## Como jogar
+
+1. Abra o link do jogo, escolha seu nome de piloto.
+2. **Criar sala** → aparece um código de 5 letras. Mande pros amigos.
+3. Amigos abrem o mesmo link, digitam o código e **Entrar na sala** (até 8 pilotos).
+4. O dono da sala clica em **Iniciar corrida**. Contagem 3, 2, 1… VAI!
+5. Controles: no celular, botões na tela (◀ ▶, FREIO, NITRO) — jogue na horizontal. No computador: setas ou A/D pra dirigir, **espaço** pro nitro, seta pra baixo ou S pra frear.
+6. Ao terminar, você ganha moedas conforme a posição (1º = 800 … 8º = 80) e pode comprar carros melhores na garagem. Moedas, carros e cor ficam salvos no seu navegador.
+
+O chat fica no painel: escolha **Grupo da sala** ou um piloto específico pra mandar DM.
+
+---
+
+## Hospedar no Render (grátis)
+
+1. Crie uma conta em [render.com](https://render.com) (dá pra entrar com o GitHub).
+2. Suba esta pasta para um repositório no GitHub (ou use o upload manual, se disponível).
+3. No Render: **New + → Web Service** e conecte o repositório.
+4. Configure:
+   - **Runtime:** Node
+   - **Build Command:** `npm install`
+   - **Start Command:** `npm start`
+   - **Instance Type:** Free
+5. Clique em **Create Web Service** e aguarde o deploy.
+6. Pronto: o Render te dá um link tipo `https://asfalto-neon.onrender.com` — é esse link que você manda pros amigos.
+
+> ⚠️ No plano grátis, o servidor "dorme" após ~15 min sem uso e demora uns 30–60 segundos pra acordar no primeiro acesso. Normal.
+
+## Hospedar no Railway
+
+1. Crie uma conta em [railway.app](https://railway.app).
+2. **New Project → Deploy from GitHub repo** e escolha o repositório do jogo.
+3. O Railway detecta Node sozinho e roda `npm start`. Se pedir, defina:
+   - **Build Command:** `npm install`
+   - **Start Command:** `npm start`
+4. Em **Settings → Networking**, clique em **Generate Domain** pra gerar o link público.
+5. Mande o link pros amigos.
+
+> O Railway cobra por uso depois dos créditos iniciais; o Render grátis costuma ser suficiente pra jogar com amigos.
+
+## Rodar no seu computador (teste local)
+
+Precisa do [Node.js](https://nodejs.org) instalado (versão 18 ou mais nova).
+
+```bash
+cd asfalto-neon-multiplayer
+npm install
+npm start
+```
+
+Abra `http://localhost:3000` no navegador. Pra testar multiplayer sozinho, abra o link em duas abas/janelas (ou no celular, usando o IP do computador na mesma rede Wi-Fi, ex.: `http://192.168.0.10:3000`).
+
+Pra mudar a porta: `PORT=8080 npm start` (no Windows PowerShell: `$env:PORT=8080; npm start`).
+
+---
+
+## Estrutura do projeto
+
+```
+asfalto-neon-multiplayer/
+├── package.json      ← dependência única: ws
+├── server.js         ← servidor HTTP + WebSocket (salas, corrida, chat)
+└── public/
+    ├── index.html    ← tela do jogo
+    ├── style.css     ← visual neon, responsivo/horizontal
+    └── game.js       ← jogo em canvas + garagem/moedas (localStorage)
+```
+
+## Como o multiplayer funciona
+
+- O servidor (`server.js`) serve a página e mantém as salas em memória.
+- Cada jogador conecta via **WebSocket**. Criar sala gera um código de 5 caracteres; entrar usa esse código.
+- Durante a corrida, cada cliente envia sua posição (distância, velocidade, faixa) 10x por segundo; o servidor repassa pros outros, que desenham seu carro na pista e atualizam o ranking ao vivo.
+- Chat em grupo vai pra sala toda; DM vai só pro piloto escolhido.
+- Moedas, carros comprados e cor ficam no `localStorage` de cada navegador (não há conta/login).
+
+## Limitações honestas
+
+- As salas vivem na memória do servidor: se ele reiniciar, as salas somem (é só criar outra).
+- Não há anti-trapaça: a posição de cada jogador vem do próprio navegador dele. Pra jogar entre amigos, tudo bem.
+- Gráficos são pseudo-3D em canvas (estilo arcade), não 3D realista de console.
+- Sem login: trocar de navegador/aparelho zera moedas e garagem.

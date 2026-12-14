@@ -1,0 +1,1 @@
+{"dependencies":{"ws":"^8.17.0"},"description":"Jogo de corrida arcade multiplayer estilo Asphalt — servidor Node + WebSocket, cliente web sem build.","engines":{"node":">=18"},"main":"server.js","name":"asfalto-neon-multiplayer","scripts":{"start":"node server.js"},"version":"1.0.0"}
