@@ -2,8 +2,17 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Asfalto Neon Multiplayer</title>
+<meta name="description" content="Jogo de corrida arcade multiplayer: crie uma sala, chame os amigos e corra junto em tempo real.">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0b0b18">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Asfalto Neon">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -28,6 +37,8 @@
       </div>
       <p class="hint">Crie uma sala e mande o código pros amigos, ou entre com o código que te passaram. Até 8 pilotos.</p>
       <p id="connStatus" class="hint">Conectando…</p>
+      <button id="installBtn" class="primary hidden" style="margin-top:10px">📲 Instalar app</button>
+      <p id="installHint" class="hint hidden">📲 Pra instalar no iPhone: toque em <b>Compartilhar</b> (quadrado com seta pra cima) e depois em <b>Adicionar à Tela de Início</b>.</p>
     </div>
 
     <div class="card hidden" id="lobbyCard">
@@ -78,5 +89,34 @@
   </section>
 </main>
 <script src="game.js"></script>
+<script>
+// PWA: registra o service worker e oferece a instalação como app.
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}
+(function () {
+  const btn = document.getElementById('installBtn');
+  const hint = document.getElementById('installHint');
+  const jaInstalado = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  if (jaInstalado) return; // já está rodando como app instalado
+  let promptEvent = null;
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    promptEvent = e;
+    btn.classList.remove('hidden');
+  });
+  btn.addEventListener('click', async () => {
+    if (!promptEvent) return;
+    promptEvent.prompt();
+    await promptEvent.userChoice.catch(() => {});
+    promptEvent = null;
+    btn.classList.add('hidden');
+  });
+  window.addEventListener('appinstalled', () => btn.classList.add('hidden'));
+  // iPhone/iPad no Safari não dispara beforeinstallprompt: mostra a instrução manual.
+  const ehIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  if (ehIOS) hint.classList.remove('hidden');
+})();
+</script>
 </body>
 </html>
