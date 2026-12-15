@@ -1,4 +1,4 @@
-// Asfalto Neon 4.0 — renderizador 3D (WebGL/Three.js) da corrida.
+// Asfalto Neon 5.0 — renderizador 3D + showroom/pódio do menu (WebGL/Three.js) da corrida.
 // Arte e modelos 100% originais e procedurais (texturas e geometria geradas
 // por código). Se o Three.js (CDN) ou o WebGL falharem, `supported` fica
 // false e o game.js mantém o renderizador canvas 2D — menu, multiplayer,
@@ -813,6 +813,61 @@
       }
       scene.add(g); viaducts.push(g);
     }
+    // arquibancadas com público + outdoors genéricos (v5.0, sempre fora da pista)
+    const crowdTex = makeTex(256, 128, (g, w, h) => {
+      g.fillStyle = map === 'neon' ? '#23264a' : '#8fa3b8'; g.fillRect(0, 0, w, h);
+      const cols = ['#ff5a5a','#ffd54a','#4fc3f7','#ffffff','#7c4dff','#00e676','#ff9d5c','#26304a'];
+      for (let r = 0; r < 9; r++) for (let i = 0; i < 46; i++) {
+        g.fillStyle = cols[Math.floor(hash(r * 91 + i * 7) * cols.length)];
+        const x = 4 + i * (w - 8) / 46, y = 8 + r * (h - 14) / 9;
+        g.beginPath(); g.arc(x, y, 2.4, 0, 7); g.fill();
+        g.fillRect(x - 2.6, y + 2.4, 5.2, 5);
+      }
+    });
+    const standMat = new THREE.MeshStandardMaterial({ map: crowdTex, roughness: 0.95 });
+    const standFrame = new THREE.MeshStandardMaterial({ color: map === 'neon' ? 0x2a2f52 : 0xd7dde6, roughness: 0.7, metalness: 0.25 });
+    const roofMat2 = new THREE.MeshStandardMaterial({ color: map === 'neon' ? 0x3a2a6e : 0x2e6fd8, roughness: 0.55, metalness: 0.2 });
+    for (let sAt = 130; sAt < state.raceLength; sAt += 880) {
+      for (const side of [-1, 1]) {
+        if (map === 'costa' && side > 0) continue;
+        if (hash(sAt * 3 + side) < 0.35) continue;
+        const off = ROAD_HALF + 13.5;
+        const f = trackFrame(state, clamp(sAt, 0, state.raceLength), side * off / LANE_M);
+        const gStand = new THREE.Group();
+        const tiers = new THREE.Mesh(box(46, 9.5, 10), standMat);
+        tiers.position.y = 5.2; tiers.rotation.x = side > 0 ? 0.32 : -0.32; tiers.castShadow = true; gStand.add(tiers);
+        const base = new THREE.Mesh(box(47, 2.2, 11), standFrame); base.position.y = 1.1; gStand.add(base);
+        const roof = new THREE.Mesh(box(48, 0.5, 12.5), roofMat2);
+        roof.position.y = 11.4; roof.rotation.x = side > 0 ? 0.16 : -0.16; roof.castShadow = true; gStand.add(roof);
+        for (const px of [-21, 0, 21]) {
+          const post = new THREE.Mesh(cyl(0.22, 0.22, 11, 8), standFrame);
+          post.position.set(px, 5.5, side > 0 ? 4.6 : -4.6); gStand.add(post);
+        }
+        gStand.position.set(f.x, f.y, f.z);
+        gStand.rotation.y = -f.h + (side > 0 ? Math.PI : 0);
+        scene.add(gStand);
+      }
+    }
+    const BOARD_TEXTS = [['ASFALTO NEON', '#0d2b52'], ['VELOCIDADE', '#7a1030'], ['CURVA FORTE', '#0b4a3a'], ['NITRO+', '#123a7a'], ['PISTA LARGA', '#4a2a72']];
+    const boardMats = BOARD_TEXTS.map(([t, c]) => new THREE.MeshBasicMaterial({ map: bannerTex(t) }));
+    for (let sAt = 260, bi = 0; sAt < state.raceLength - 120; sAt += 430, bi++) {
+      const side = bi % 2 ? 1 : -1;
+      if (map === 'costa' && side > 0) continue;
+      const f = trackFrame(state, sAt, side * (ROAD_HALF + 6.2) / LANE_M);
+      const gBoard = new THREE.Group();
+      for (const px of [-4.4, 4.4]) {
+        const post = new THREE.Mesh(cyl(0.16, 0.2, 5.4, 8), standFrame);
+        post.position.set(px, 2.7, 0); gBoard.add(post);
+      }
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(13.5, 3.1), boardMats[bi % boardMats.length]);
+      panel.position.y = 6.4; gBoard.add(panel);
+      const back = new THREE.Mesh(box(13.7, 3.3, 0.18), standFrame);
+      back.position.set(0, 6.4, side > 0 ? 0.14 : -0.14); gBoard.add(back);
+      gBoard.position.set(f.x, f.y, f.z);
+      gBoard.rotation.y = -f.h + (side > 0 ? -Math.PI / 2 : Math.PI / 2);
+      scene.add(gBoard);
+    }
+
     // setas de curva (chevrons luminosos fora da pista)
     chevrons = [];
     const chevTex = makeTex(128, 128, (g, w, h) => {
@@ -1221,11 +1276,25 @@
 
     // câmera chase (baixa e perto, estilo referências) + intro da contagem
     const speedK = clamp(me.speed / 330, 0, 1);
+    const camMode = state.cameraMode || 'chase';
+    playerCar.visible = camMode !== 'cockpit'; // cockpit: painel é overlay 2D do game.js
     const backDist = 9.6 - speedK * 1.1 + (state.usingNitro ? 0.9 : 0);
     let tx = pf.x - pf.fwdX * backDist + pf.rightX * clamp(-(me.steerVel || 0) * 0.55, -1.6, 1.6);
     let ty = pf.y + 3.15 + speedK * 0.35;
     let tz = pf.z - pf.fwdZ * backDist + pf.rightZ * clamp(-(me.steerVel || 0) * 0.55, -1.6, 1.6);
     let lookX = pf.x + pf.fwdX * 17, lookY = pf.y + 1.35, lookZ = pf.z + pf.fwdZ * 17;
+    if (!state.countdown && camMode === 'cockpit') {
+      tx = pf.x + pf.fwdX * 0.15 - pf.rightX * 0.38;
+      ty = pf.y + 1.22 + jumpLift;
+      tz = pf.z + pf.fwdZ * 0.15 - pf.rightZ * 0.38;
+      lookX = pf.x + pf.fwdX * 34 + pf.rightX * clamp((me.steerVel || 0) * 2.2, -3, 3);
+      lookY = pf.y + 1.05; lookZ = pf.z + pf.fwdZ * 34 + pf.rightZ * clamp((me.steerVel || 0) * 2.2, -3, 3);
+      camPos.init = false;
+    } else if (!state.countdown && camMode === 'hood') {
+      tx = pf.x + pf.fwdX * 1.55; ty = pf.y + 1.08 + jumpLift; tz = pf.z + pf.fwdZ * 1.55;
+      lookX = pf.x + pf.fwdX * 36; lookY = pf.y + 0.9; lookZ = pf.z + pf.fwdZ * 36;
+      camPos.init = false;
+    }
     if (state.countdown) {
       const k = clamp(state.countdownK || 0, 0, 1);
       const e = k * k * (3 - 2 * k);
@@ -1253,6 +1322,104 @@
       camera.updateProjectionMatrix();
     }
     renderer.render(scene, camera);
+    return true;
+  }
+
+  // ---------- showroom do menu + pódio do fim de corrida (v5.0) ----------
+  let showScene = null, showCar = null, showKey = '', showPlatform = null, showT0 = 0;
+  function buildShowroom() {
+    showScene = new THREE.Scene();
+    showScene.fog = new THREE.Fog(0x070b12, 26, 70);
+    const env = makeEnvMap('cidade');
+    // fundo em cúpula escura com faixa de luz no horizonte
+    const bg = new THREE.Mesh(new THREE.SphereGeometry(60, 24, 14), new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, fog: false,
+      vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: `varying vec3 vDir;
+        void main(){ float y = clamp(vDir.y, -0.2, 1.0);
+          vec3 c = mix(vec3(0.10,0.16,0.24), vec3(0.015,0.025,0.05), smoothstep(-0.05, 0.75, y));
+          c += vec3(0.10,0.22,0.34) * pow(max(1.0 - abs(vDir.y - 0.02) * 5.0, 0.0), 3.0);
+          gl_FragColor = vec4(c, 1.0); }`,
+    }));
+    showScene.add(bg);
+    showScene.add(new THREE.HemisphereLight(0xcfe4ff, 0x1a2030, 0.85));
+    const key = new THREE.DirectionalLight(0xfff2dd, 1.7);
+    key.position.set(7, 11, 5); key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.camera.left = -9; key.shadow.camera.right = 9;
+    key.shadow.camera.top = 9; key.shadow.camera.bottom = -9;
+    showScene.add(key);
+    const rim = new THREE.PointLight(0x00c8ff, 1.15, 42); rim.position.set(-10, 4.5, -8); showScene.add(rim);
+    const rim2 = new THREE.PointLight(0xff2e88, 0.8, 42); rim2.position.set(11, 3.2, -9); showScene.add(rim2);
+    // chão refletivo (material brilhante + reflexo espelhado falso do carro)
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(34, 48),
+      new THREE.MeshStandardMaterial({ color: 0x0d1420, roughness: 0.16, metalness: 0.72, envMap: env, envMapIntensity: 1.25 }));
+    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
+    showScene.add(floor);
+    // anel de luz da plataforma giratória
+    const ring = new THREE.Mesh(new THREE.RingGeometry(4.55, 4.78, 64),
+      new THREE.MeshBasicMaterial({ color: 0x35d0ff, transparent: true, opacity: 0.85, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.03;
+    showScene.add(ring);
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(4.55, 4.75, 0.16, 64),
+      new THREE.MeshStandardMaterial({ color: 0x151e2c, roughness: 0.28, metalness: 0.55, envMap: env, envMapIntensity: 0.9 }));
+    disc.position.y = 0.08; disc.receiveShadow = true;
+    showScene.add(disc);
+    // faixas de luz verticais ao fundo (estúdio)
+    for (let i = 0; i < 7; i++) {
+      const strip = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 15),
+        new THREE.MeshBasicMaterial({ color: i % 2 ? 0x1d5f86 : 0x2a7fae, transparent: true, opacity: 0.55, fog: false }));
+      const ang = -0.95 + i * 0.32;
+      strip.position.set(Math.sin(ang) * 30, 6.5, -Math.cos(ang) * 30);
+      strip.lookAt(0, 6.5, 0);
+      showScene.add(strip);
+    }
+    showPlatform = new THREE.Group();
+    showScene.add(showPlatform);
+    showScene.userData.env = env;
+  }
+  function renderShowroom(state) {
+    if (!supported) return false;
+    if (!showScene) buildShowroom();
+    const now = performance.now();
+    if (!showT0) showT0 = now;
+    const t = (now - showT0) / 1000;
+    const key = state.variant + '|' + state.color + '|' + (state.podium ? 'podium' : 'menu');
+    if (!showCar || showKey !== key) {
+      if (showCar) { showPlatform.remove(showCar); disposeGroup(showCar); }
+      showCar = new THREE.Group();
+      const car = buildCar(state.variant, state.color);
+      showCar.add(car);
+      // reflexo no chão: cópia espelhada translúcida
+      const refl = buildCar(state.variant, state.color);
+      refl.scale.y = -0.92; refl.position.y = 0.04;
+      refl.traverse(o => {
+        if (o.material) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.20; o.material.depthWrite = false; }
+        o.castShadow = false;
+      });
+      showCar.add(refl);
+      if (state.podium) {
+        const stepMat = new THREE.MeshStandardMaterial({ color: 0x1b2637, roughness: 0.35, metalness: 0.5, envMap: showScene.userData.env, envMapIntensity: 0.8 });
+        const gold = new THREE.MeshStandardMaterial({ color: 0x2a2110, emissive: 0xffc400, emissiveIntensity: 0.55, roughness: 0.4 });
+        const podium = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 3.35, 0.85, 48), stepMat);
+        podium.position.y = -0.42; podium.receiveShadow = true;
+        showCar.add(podium);
+        const trim = new THREE.Mesh(new THREE.TorusGeometry(3.12, 0.045, 8, 64), gold);
+        trim.rotation.x = Math.PI / 2; trim.position.y = 0.02;
+        showCar.add(trim);
+        car.position.y = 0.86; refl.visible = false;
+      }
+      showPlatform.add(showCar);
+      showKey = key;
+    }
+    showPlatform.rotation.y = state.podium ? Math.sin(t * 0.22) * 0.5 + 0.65 : t * 0.24;
+    const camAng = state.podium ? 0.62 : 0.78 + Math.sin(t * 0.11) * 0.16;
+    const camDist = state.podium ? 12.6 : 11.4;
+    camera.position.set(Math.sin(camAng) * camDist, state.podium ? 3.1 : 2.55 + Math.sin(t * 0.17) * 0.35, Math.cos(camAng) * camDist);
+    camera.lookAt(0, 0.78, 0);
+    if (Math.abs(camera.fov - 42) > 0.05) { camera.fov = 42; camera.updateProjectionMatrix(); }
+    renderer.toneMappingExposure = 1.14;
+    renderer.render(showScene, camera);
     return true;
   }
 
@@ -1290,6 +1457,7 @@
   window.Race3D = {
     init,
     render,
+    renderShowroom,
     resize: applySize,
     get supported() { return supported; },
     LANE_M, ROAD_HALF, elevAt,
