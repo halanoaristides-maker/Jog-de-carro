@@ -1,23 +1,23 @@
-// Asfalto Neon Multiplayer — cliente (v6.0: menu showroom, mapa-múndi de circuitos,
+// Asfalto Neon Multiplayer — cliente (v7.0: menu showroom, mapa-múndi de circuitos,
 // HUD estilo GT, câmera de cockpit, áudio de motor por marcha; corrida 3D WebGL via race3d.js,
 // com fallback canvas pseudo-3D se o WebGL/CDN falhar; sem build)
 // Visual original desenhado por código: cidade ensolarada, costa, noite neon, HUD arcade.
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const CARS = [
-  { id: 'vetor',   name: 'Vetor Hatch',     price: 0,     top: 235, accel: 62,  power: 150, weight: 1180, grip: 0.92, brake: 0.95, kind: 'Hatch urbano' },
-  { id: 'pico',    name: 'Pico City',       price: 800,   top: 242, accel: 66,  power: 165, weight: 1090, grip: 0.94, brake: 0.98, kind: 'Hatch leve · custo-benefício' },
-  { id: 'impulso', name: 'Impulso Sedan',   price: 900,   top: 252, accel: 68,  power: 205, weight: 1420, grip: 0.95, brake: 1.00, kind: 'Sedã esportivo' },
-  { id: 'falcao',  name: 'Falcão GT',       price: 2200,  top: 272, accel: 74,  power: 285, weight: 1380, grip: 1.00, brake: 1.05, kind: 'Cupê GT' },
-  { id: 'tempest', name: 'Tempestade R',    price: 4500,  top: 292, accel: 80,  power: 360, weight: 1410, grip: 1.04, brake: 1.10, kind: 'Cupê R' },
-  { id: 'cometa',  name: 'Cometa S',        price: 6200,  top: 303, accel: 84,  power: 410, weight: 1395, grip: 1.07, brake: 1.13, kind: 'Esportivo S' },
-  { id: 'vortex',  name: 'Vórtex V10',      price: 8000,  top: 312, accel: 87,  power: 470, weight: 1460, grip: 1.09, brake: 1.15, kind: 'V10 aspirado' },
-  { id: 'onda',    name: 'Onda Elétrica',   price: 9800,  top: 318, accel: 92,  power: 530, weight: 1980, grip: 1.10, brake: 1.12, kind: 'Sedã elétrico · LED total' },
-  { id: 'duna',    name: 'Duna Coupé',      price: 12500, top: 306, accel: 86,  power: 440, weight: 2050, grip: 1.05, brake: 1.08, kind: 'SUV coupé' },
-  { id: 'aurora',  name: 'Aurora Hyper GT', price: 14000, top: 335, accel: 95,  power: 650, weight: 1430, grip: 1.14, brake: 1.22, kind: 'Hyper GT' },
-  { id: 'eclipse', name: 'Eclipse Neon X',  price: 19500, top: 348, accel: 101, power: 760, weight: 1405, grip: 1.17, brake: 1.26, kind: 'Hyper neon' },
-  { id: 'rubi',    name: 'Rubi V8',         price: 26000, top: 344, accel: 99,  power: 620, weight: 1470, grip: 1.16, brake: 1.28, kind: 'V8 italiano (original)' },
-  { id: 'zenite',  name: 'Zênite Absoluto', price: 60000, top: 372, accel: 112, power: 980, weight: 1390, grip: 1.24, brake: 1.38, kind: 'Hipercarro de coleção' },
+  { id: 'vetor',   name: 'Vetor Hatch',     price: 0,     top: 235, accel: 62,  power: 150, weight: 1180, grip: 0.92, brake: 0.95, kind: 'Hatch urbano', color: '#2979ff' },
+  { id: 'pico',    name: 'Pico City',       price: 800,   top: 242, accel: 66,  power: 165, weight: 1090, grip: 0.94, brake: 0.98, kind: 'Hatch leve · custo-benefício', color: '#00e676' },
+  { id: 'impulso', name: 'Impulso Sedan',   price: 900,   top: 252, accel: 68,  power: 205, weight: 1420, grip: 0.95, brake: 1.00, kind: 'Sedã esportivo', color: '#90a4ae' },
+  { id: 'falcao',  name: 'Falcão GT',       price: 2200,  top: 272, accel: 74,  power: 285, weight: 1380, grip: 1.00, brake: 1.05, kind: 'Cupê GT', color: '#ff5722' },
+  { id: 'tempest', name: 'Tempestade R',    price: 4500,  top: 292, accel: 80,  power: 360, weight: 1410, grip: 1.04, brake: 1.10, kind: 'Cupê R', color: '#7c4dff' },
+  { id: 'cometa',  name: 'Cometa S',        price: 6200,  top: 303, accel: 84,  power: 410, weight: 1395, grip: 1.07, brake: 1.13, kind: 'Esportivo S', color: '#00e5ff' },
+  { id: 'vortex',  name: 'Vórtex V10',      price: 8000,  top: 312, accel: 87,  power: 470, weight: 1460, grip: 1.09, brake: 1.15, kind: 'V10 aspirado', color: '#ffd54a' },
+  { id: 'onda',    name: 'Onda Elétrica',   price: 9800,  top: 318, accel: 92,  power: 530, weight: 1980, grip: 1.10, brake: 1.12, kind: 'Sedã elétrico · LED total', color: '#1565c0' },
+  { id: 'duna',    name: 'Duna Coupé',      price: 12500, top: 306, accel: 86,  power: 440, weight: 2050, grip: 1.05, brake: 1.08, kind: 'SUV coupé', color: '#8d6e63' },
+  { id: 'aurora',  name: 'Aurora Hyper GT', price: 14000, top: 335, accel: 95,  power: 650, weight: 1430, grip: 1.14, brake: 1.22, kind: 'Hyper GT', color: '#e040fb' },
+  { id: 'eclipse', name: 'Eclipse Neon X',  price: 19500, top: 348, accel: 101, power: 760, weight: 1405, grip: 1.17, brake: 1.26, kind: 'Hyper neon', color: '#311b92' },
+  { id: 'rubi',    name: 'Rubi V8',         price: 26000, top: 344, accel: 99,  power: 620, weight: 1470, grip: 1.16, brake: 1.28, kind: 'V8 italiano (original)', color: '#d50000' },
+  { id: 'zenite',  name: 'Zênite Absoluto', price: 60000, top: 372, accel: 112, power: 980, weight: 1390, grip: 1.24, brake: 1.38, kind: 'Hipercarro de coleção', color: '#111111' },
 ];
 const COLORS = ['#ff2e88','#00e5ff','#ffd54a','#7c4dff','#00e676','#ff5722','#ffffff','#111111','#2979ff','#e040fb','#76ff03'];
 const PRIZES = [800, 600, 450, 350, 250, 180, 120, 80];
@@ -45,7 +45,47 @@ save.camera = ['chase','cockpit','hood'].includes(save.camera) ? save.camera : '
 save.custom = save.custom || {};
 save.custom.stripe = [0,1,2].includes(save.custom.stripe) ? save.custom.stripe : 1;
 save.custom.wing = [0,1,2].includes(save.custom.wing) ? save.custom.wing : 1;
-save.custom.wheels = [0,1,2].includes(save.custom.wheels) ? save.custom.wheels : 0;
+save.custom.wheels = [0,1,2,3].includes(save.custom.wheels) ? save.custom.wheels : 0;
+save.custom.wing = [0,1,2,3].includes(save.custom.wing) ? save.custom.wing : 1;
+// v7.0: XP/nível, código de jogador, amigos e configurações (tudo salvo no aparelho)
+save.xp = Math.max(0, +save.xp || 0);
+save.races = Math.max(0, +save.races || 0);
+if (!/^AN-[A-Z0-9]{6}$/.test(save.playerCode || '')) {
+  const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  save.playerCode = 'AN-' + Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+}
+save.friends = Array.isArray(save.friends) ? save.friends.filter(f => f && /^AN-[A-Z0-9]{6}$/.test(f.code)) : [];
+save.settings = save.settings || {};
+save.settings.hud = ['gt','minimal','none'].includes(save.settings.hud) ? save.settings.hud : 'gt';
+save.settings.resolution = [144,240,360,480,720,1080,1440].includes(save.settings.resolution) ? save.settings.resolution : 1080;
+save.settings.preset = ['basico','medio','alto','ultra'].includes(save.settings.preset) ? save.settings.preset : 'alto';
+// níveis: XP acumulado pra chegar ao nível n (curva suave, recompensa ao subir)
+function xpForLevel(n) { return Math.round(120 * Math.pow(Math.max(0, n - 1), 1.55)); }
+function levelInfo(xp) {
+  let level = 1;
+  while (level < 100 && xp >= xpForLevel(level + 1)) level++;
+  const cur = xpForLevel(level), next = xpForLevel(level + 1);
+  return { level, into: xp - cur, span: Math.max(1, next - cur), next, pct: Math.min(100, (xp - cur) / Math.max(1, next - cur) * 100) };
+}
+let xpAwardedThisRace = false, lastXpHtml = '';
+function awardRaceXP(place, total, mode) {
+  if (xpAwardedThisRace) return '';
+  xpAwardedThisRace = true;
+  const before = levelInfo(save.xp).level;
+  const posK = total > 1 ? (total - place) / (total - 1) : 0.5;
+  let gain = Math.round(40 + posK * 110 + (place === 1 ? 35 : 0));
+  if (mode === 'offline') gain = Math.round(gain * ({ facil: 0.8, normal: 1, dificil: 1.35 }[save.difficulty] || 1));
+  if (mode === 'solo') gain = 45;
+  if (mode === 'online') gain = Math.round(gain * 1.2);
+  save.xp += gain; save.races++;
+  const after = levelInfo(save.xp).level;
+  let bonus = 0;
+  if (after > before) { bonus = 250 * after; save.coins += bonus; }
+  persist();
+  lastXpHtml = `<div class="resXp">⭐ +${gain} XP · Nível ${after}</div>` +
+    (after > before ? `<div class="resLevelUp">🎉 Você subiu pro nível ${after}! +${bonus.toLocaleString('pt-BR')} moedas de bônus</div>` : '');
+  return lastXpHtml;
+}
 let currentMap = save.map; // mapa da partida (o do dono da sala vale pra todos)
 let spritesReady = false; // vira true quando os sprites de carro são definidos
 function persist() {
@@ -62,6 +102,9 @@ function updateTopbar() {
   const cs = $('tbCarSpec'); if (cs) cs.textContent = `${car.top} km/h · acel. ${car.accel}`;
   const pp = $('tbPP'); if (pp) pp.textContent = 'PP ' + perfIndex(car);
   const img = $('tbCarImg'); if (img && spritesReady) img.src = carIconURL(save.car, save.color);
+  const li = levelInfo(save.xp);
+  const lv = $('tbLevel'); if (lv) lv.textContent = 'Nível ' + li.level;
+  const xf = $('tbXpFill'); if (xf) xf.style.width = li.pct + '%';
 }
 function tickClock() {
   const el = $('tbClock'); if (!el) return;
@@ -77,7 +120,7 @@ function renderGarage() {
   $('cars').innerHTML = CARS.map(c => {
     const owned = save.owned.includes(c.id);
     return `<div class="car ${save.car === c.id ? 'sel' : ''}" data-car="${c.id}">
-      <img class="carIcon" data-icon-car="${c.id}" alt="">
+      <img class="carIcon" data-icon-car="${c.id}" data-icon-color="${save.car === c.id ? save.color : c.color}" alt="">
       <div class="carInfo"><b>${c.name}</b><small>${c.kind} · PP ${perfIndex(c)}</small><small>${c.power} cv · ${c.weight.toLocaleString('pt-BR')} kg · Top ${c.top} km/h · acel. ${c.accel}</small>
       <span class="price">${owned ? (save.car === c.id ? '✅ Em uso' : 'Usar') : '🪙 ' + c.price.toLocaleString('pt-BR')}</span></div></div>`;
   }).join('');
@@ -93,10 +136,14 @@ function renderGarage() {
   const cr = $('customRow');
   if (cr) {
     const grp = (label, key, opts) => `<div class="custGrp"><span>${label}</span>${opts.map((o, i) => `<button class="custBtn ${save.custom[key] === i ? 'sel' : ''}" data-cust="${key}" data-val="${i}">${o}</button>`).join('')}</div>`;
-    cr.innerHTML = grp('Faixa', 'stripe', ['Sem', 'Simples', 'Dupla']) + grp('Aerofólio', 'wing', ['Baixo', 'Normal', 'Alto']) + grp('Rodas', 'wheels', ['Cromo', 'Preta', 'Colorida']);
+    cr.innerHTML = grp('Faixa', 'stripe', ['Sem', 'Simples', 'Dupla']) + grp('Aerofólio', 'wing', ['Sem', 'Baixo', 'Normal', 'GT alto']) + grp('Rodas', 'wheels', ['Cromo', 'Preta', 'Colorida', 'Dourada']);
     cr.querySelectorAll('.custBtn').forEach(b => b.onclick = () => { save.custom[b.dataset.cust] = +b.dataset.val; persist(); renderGarage(); sfxClick(); });
   }
+  const selCar = CARS.find(c => c.id === save.car) || CARS[0];
+  const sn = $('selCarName'); if (sn) sn.textContent = selCar.name;
+  const ss = $('selCarSpec'); if (ss) ss.textContent = `${selCar.kind} · PP ${perfIndex(selCar)} · ${selCar.power} cv · Top ${selCar.top} km/h`;
   fillCarIcons();
+  const si = $('selCarImg'); if (si && spritesReady) si.src = carIconURL(save.car, save.color);
   document.querySelectorAll('.colorDot').forEach(el => el.onclick = () => { save.color = el.dataset.color; persist(); renderGarage(); sendCar(); sfxClick(); });
 }
 persist(); renderGarage();
@@ -111,7 +158,7 @@ function connect() {
   const proto = inNativeApp || location.protocol === 'https:' ? 'wss' : 'ws';
   const host = inNativeApp ? 'jog-de-carro.onrender.com' : location.host;
   ws = new WebSocket(`${proto}://${host}`);
-  ws.onopen = () => $('connStatus').textContent = '✅ Conectado ao servidor.';
+  ws.onopen = () => { $('connStatus').textContent = '✅ Conectado ao servidor.'; sendHello(); };
   ws.onclose = () => { $('connStatus').textContent = '❌ Desconectado. Recarregue a página.'; };
   ws.onmessage = ev => handle(JSON.parse(ev.data));
 }
@@ -328,6 +375,7 @@ function handle(m) {
     $('roomCode').textContent = m.code;
     $('friendsStatus').innerHTML = `Você está no grupo <b>${esc(m.code)}</b>${isHost ? ' (você é o dono 👑)' : ''}. Mande o código pros amigos entrarem e converse abaixo.`;
     renderMaps(); draw(false);
+    if (pendingInviteCode) { send({ type: 'race_invite', toCode: pendingInviteCode, roomCode: m.code }); pendingInviteCode = null; }
     chatLine(`Você entrou na sala <b>${m.code}</b>.`, 'sys');
   } else if (m.type === 'left') {
     roomCode = null; roomMap = null; currentMap = save.map; exitRaceMode(); engineStop(); setMusicMode('menu');
@@ -348,6 +396,17 @@ function handle(m) {
   } else if (m.type === 'system') chatLine(esc(m.text), 'sys');
   else if (m.type === 'chat_group') chatLine(`<b>${esc(m.from)}:</b> ${esc(m.text)}`);
   else if (m.type === 'chat_dm') chatLine(m.mine ? `<b>Você → ${esc(m.to)}:</b> ${esc(m.text)}` : `<b>DM de ${esc(m.from)}:</b> ${esc(m.text)}`, 'dm');
+  else if (m.type === 'presence') { for (const pl of m.players || []) presence.set(pl.code, pl); renderFriends(); }
+  else if (m.type === 'presence_update') { presence.set(m.player.code, m.player); renderFriends(); }
+  else if (m.type === 'friend_request') showFriendRequest(m);
+  else if (m.type === 'friend_accepted') {
+    if (!save.friends.some(f => f.code === m.fromCode)) save.friends.push({ code: m.fromCode, name: m.fromName });
+    else save.friends.find(f => f.code === m.fromCode).name = m.fromName;
+    persist(); sendHello(); renderFriends();
+    $('friendMsg').textContent = `🎉 ${m.fromName} agora é seu amigo!`;
+  }
+  else if (m.type === 'race_invite') showRaceInvite(m);
+  else if (m.type === 'dm_code') receiveFriendDm(m);
   else if (m.type === 'race_countdown') { if (m.map) { currentMap = m.map; renderMaps(); } startCountdown(m.seconds); }
   else if (m.type === 'race_start') { if (m.map) currentMap = m.map; beginRace(); }
   else if (m.type === 'race_state') { for (const p of m.players) if (p.id !== myId) rivals.set(p.id, p); }
@@ -366,8 +425,10 @@ const isCoarse = () => matchMedia('(pointer:coarse)').matches;
 let perfScale = isCoarse() ? 0.85 : 1, frameEmaMs = 16, frameCount = 0, goodFrames = 0;
 function resize() {
   if (window.Race3D && Race3D.supported) Race3D.resize();
-  const cap = isCoarse() ? 1.25 : 2;
-  const dpr = Math.min(cap, devicePixelRatio || 1) * perfScale;
+  // v7.0: resolução escolhida nas configurações (144p…Full HD+) manda na
+  // escala interna; a qualidade adaptativa só reduz se o fps cair.
+  const resH = (save.settings && save.settings.resolution) || 1080;
+  const dpr = clamp(resH / Math.max(1, canvas.clientHeight || innerHeight), 0.12, 3.2) * perfScale;
   const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   if (!racing && !countdownOn) draw();
@@ -424,6 +485,7 @@ for (const [id, k] of [['btnLeft','left'],['btnRight','right'],['btnBrake','brak
 }
 
 let racing = false, countdownOn = false, brakingNow = false, soloMode = false, offlineMode = false;
+let finishing = false; // v7: desaceleração pós-chegada (sem frame congelado até o pódio)
 let bots = [], obstacles = [], nitroPickups = [], jumpT = 0, crashCooldownUntil = 0;
 let sparkBurst3d = null; // impacto recente pro renderizador 3D soltar faíscas no ponto certo
 const LANE_MAX = 2.2;    // pista larga (v4.0): 5 faixas, lane vai de -2.2 a 2.2
@@ -508,6 +570,24 @@ function buildTrackItems() {
 // Vista traseira 3/4 levemente de cima, como nos arcades: aerofólio, vidro,
 // lanternas com glow, difusor, escapamentos, rodas largas e reflexos.
 const carSpriteCache = new Map();
+// v7.0: silhueta própria por modelo (mesma ordem de CARS) — hatch alto e curto,
+// sedã longo e baixo, SUV coupé alto, elétrico de LED total, V8 de lanternas
+// redondas, hipercarro largo e rente ao chão etc. Nada de "mesmo carro rosa".
+const CAR_SPRITE_SHAPES = [
+  { bw: 0.92, bh: 1.10, wingH: 0.20, wing: 'lip',    stripe: 0, led: 0, exhaust: 1, wheel: 0.92, extra: 'hatch', accent: '#00e5ff' }, // Vetor Hatch
+  { bw: 0.88, bh: 1.04, wingH: 0.14, wing: 'lip',    stripe: 0, led: 0, exhaust: 1, wheel: 0.88, extra: 'hatch', accent: '#69f0ae' }, // Pico City
+  { bw: 0.96, bh: 0.96, wingH: 0.16, wing: 'lip',    stripe: 0, led: 1, exhaust: 2, wheel: 0.95, extra: 'sedan', accent: '#ffd54a' }, // Impulso Sedan
+  { bw: 1.00, bh: 0.94, wingH: 0.36, wing: 'wing',   stripe: 1, led: 0, exhaust: 2, wheel: 1.00, extra: 'coupe', accent: '#ff5722' }, // Falcão GT
+  { bw: 1.02, bh: 0.92, wingH: 0.44, wing: 'wing',   stripe: 0, led: 1, exhaust: 4, wheel: 1.03, extra: 'coupe', accent: '#b388ff' }, // Tempestade R
+  { bw: 1.04, bh: 0.90, wingH: 0.40, wing: 'wing',   stripe: 1, led: 1, exhaust: 2, wheel: 1.05, extra: 'super', accent: '#00e5ff' }, // Cometa S
+  { bw: 1.06, bh: 0.88, wingH: 0.48, wing: 'big',    stripe: 0, led: 0, exhaust: 4, wheel: 1.08, extra: 'super', accent: '#ffd54a' }, // Vórtex V10
+  { bw: 1.00, bh: 0.94, wingH: 0.10, wing: 'none',   stripe: 0, led: 2, exhaust: 0, wheel: 1.00, extra: 'ev',    accent: '#40c4ff' }, // Onda Elétrica
+  { bw: 1.02, bh: 1.22, wingH: 0.22, wing: 'lip',    stripe: 0, led: 2, exhaust: 2, wheel: 1.10, extra: 'suv',   accent: '#ffab40' }, // Duna Coupé
+  { bw: 1.08, bh: 0.86, wingH: 0.46, wing: 'big',    stripe: 2, led: 1, exhaust: 4, wheel: 1.10, extra: 'hyper', accent: '#e040fb' }, // Aurora Hyper GT
+  { bw: 1.10, bh: 0.84, wingH: 0.54, wing: 'big',    stripe: 2, led: 2, exhaust: 2, wheel: 1.12, extra: 'hyper', accent: '#7c4dff' }, // Eclipse Neon X
+  { bw: 1.05, bh: 0.89, wingH: 0.26, wing: 'duck',   stripe: 0, led: 3, exhaust: 3, wheel: 1.07, extra: 'v8',    accent: '#ffffff' }, // Rubi V8
+  { bw: 1.13, bh: 0.82, wingH: 0.58, wing: 'big',    stripe: 2, led: 2, exhaust: 4, wheel: 1.15, extra: 'hyper', accent: '#b388ff' }, // Zênite Absoluto
+];
 const carIconCache = new Map();
 function carSprite(color, variant) {
   const key = color + '|' + variant;
@@ -517,11 +597,14 @@ function carSprite(color, variant) {
   const g = c.getContext('2d');
   const cx = W / 2, base = H * 0.88; // linha do chão
   const dark = shade(color, -0.45), darker = shade(color, -0.68), light = shade(color, 0.35), lighter = shade(color, 0.62);
-  const wingH = [0.30, 0.38, 0.24, 0.44, 0.34, 0.48, 0.27, 0.52][variant % 8]; // altura do aerofólio
-  const stripe = variant % 2 === 0;                          // faixa central
-  const twinStripe = variant >= 6;                           // faixa dupla (modelos novos de topo)
-  const ledBar = variant >= 5;                               // barra de LED inteira atrás
-  const accent = ['#00e5ff', '#ffd54a', '#ff2e88', '#ffffff', '#76ff03', '#e040fb', '#40c4ff', '#ffea00'][variant % 8];
+  const shape = CAR_SPRITE_SHAPES[((variant % 13) + 13) % 13];
+  const wingH = shape.wingH;
+  const stripe = shape.stripe === 1;
+  const twinStripe = shape.stripe === 2;
+  const ledBar = shape.led >= 1;
+  const accent = shape.accent;
+  // proporção própria do modelo (largura/altura da carroceria)
+  g.translate(cx, base); g.scale(shape.bw, shape.bh); g.translate(-cx, -base);
 
   // sombra projetada
   let grad = g.createRadialGradient(cx, base, 10, cx, base, W * 0.46);
@@ -531,7 +614,7 @@ function carSprite(color, variant) {
 
   // rodas traseiras largas (atrás da carroceria, pontas aparecendo)
   for (const s of [-1, 1]) {
-    const wx = cx + s * W * 0.385, wy = base - H * 0.16, ww = W * 0.105, wh = H * 0.34;
+    const wx = cx + s * W * 0.385, wy = base - H * 0.16, ww = W * 0.105 * shape.wheel, wh = H * 0.34 * shape.wheel;
     g.fillStyle = '#0a0a0c';
     g.beginPath(); g.roundRect(wx - ww / 2, wy - wh / 2, ww, wh, ww * 0.32); g.fill();
     g.fillStyle = '#1c1c22';
@@ -642,8 +725,18 @@ function carSprite(color, variant) {
     g.beginPath(); g.ellipse(cx + s * W * 0.272, base - H * 0.605, W * 0.02, H * 0.02, s * 0.4, 0, 7); g.fill();
   }
 
-  // aerofólio
+  // aerofólio (elétrico não tem; hatch/SUV têm só spoiler de teto/lip)
   const wy = base - H * (0.52 + wingH * 0.55);
+  if (shape.wing === 'lip' || shape.wing === 'duck') {
+    g.fillStyle = '#101016';
+    g.beginPath();
+    g.moveTo(cx - W * 0.40, base - H * 0.50);
+    g.quadraticCurveTo(cx, base - H * (0.56 + wingH * 0.35), cx + W * 0.40, base - H * 0.50);
+    g.lineTo(cx + W * 0.40, base - H * 0.455);
+    g.quadraticCurveTo(cx, base - H * (0.515 + wingH * 0.35), cx - W * 0.40, base - H * 0.455);
+    g.closePath(); g.fill();
+    g.fillStyle = accent; g.fillRect(cx - W * 0.40, base - H * 0.462, W * 0.80, 3);
+  } else if (shape.wing !== 'none') {
   g.fillStyle = '#101016';
   for (const s of [-1, 1]) { // suportes
     g.beginPath();
@@ -671,6 +764,7 @@ function carSprite(color, variant) {
     g.beginPath(); g.roundRect(cx + s * W * 0.47 - (s > 0 ? 4 : 8), wy - 16, 12, 52, 5); g.fill();
   }
 
+  }
   // lanternas (barra de LED com glow)
   g.save();
   g.shadowColor = '#ff1e3c'; g.shadowBlur = 22;
@@ -702,8 +796,9 @@ function carSprite(color, variant) {
   g.closePath(); g.fill();
   g.strokeStyle = 'rgba(255,255,255,.16)'; g.lineWidth = 3;
   for (let i = -3; i <= 3; i++) { g.beginPath(); g.moveTo(cx + i * W * 0.085, base - H * 0.155); g.lineTo(cx + i * W * 0.095, base - H * 0.045); g.stroke(); }
-  for (const s of [-1, 1]) for (const o of [0, 1]) {
-    const ex = cx + s * (W * 0.20 + o * W * 0.075), ey = base - H * 0.115;
+  const exhaustXs = shape.exhaust === 0 ? [] : shape.exhaust === 1 ? [0.24] : shape.exhaust === 2 ? [0.22] : shape.exhaust === 3 ? [0] : [0.20, 0.275];
+  for (const s of (shape.exhaust === 3 ? [0] : [-1, 1])) for (const o of exhaustXs) {
+    const ex = cx + s * W * o, ey = base - H * 0.115;
     grad = g.createRadialGradient(ex, ey, 1, ex, ey, 13);
     grad.addColorStop(0, '#050505'); grad.addColorStop(0.65, '#222'); grad.addColorStop(0.85, '#9aa3b2'); grad.addColorStop(1, '#4a505c');
     g.fillStyle = grad;
@@ -714,6 +809,35 @@ function carSprite(color, variant) {
   g.beginPath(); g.roundRect(cx - W * 0.075, base - H * 0.285, W * 0.15, H * 0.075, 4); g.fill();
   g.fillStyle = '#22304a'; g.font = `bold ${H * 0.05}px system-ui`; g.textAlign = 'center';
   g.fillText('NEON·8', cx, base - H * 0.232);
+  // detalhes que diferenciam cada carroceria
+  if (shape.extra === 'suv') { // rack de teto + vidro traseiro alto
+    g.strokeStyle = 'rgba(10,10,16,.85)'; g.lineWidth = 5;
+    for (const sd of [-1, 1]) { g.beginPath(); g.moveTo(cx + sd * W * 0.16, base - H * 0.83); g.lineTo(cx + sd * W * 0.20, base - H * 0.66); g.stroke(); }
+    g.fillStyle = 'rgba(190,230,255,.25)'; g.fillRect(cx - W * 0.20, base - H * 0.70, W * 0.40, H * 0.10);
+  } else if (shape.extra === 'hatch') { // tampa traseira quase vertical + limpador
+    g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = 4;
+    g.beginPath(); g.moveTo(cx - W * 0.22, base - H * 0.52); g.lineTo(cx + W * 0.22, base - H * 0.52); g.stroke();
+    g.strokeStyle = 'rgba(10,10,16,.8)'; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(cx + W * 0.02, base - H * 0.54); g.lineTo(cx - W * 0.10, base - H * 0.68); g.stroke();
+  } else if (shape.extra === 'sedan') { // tampa do porta-malas marcada
+    g.strokeStyle = 'rgba(0,0,0,.4)'; g.lineWidth = 3.5;
+    g.beginPath(); g.moveTo(cx - W * 0.34, base - H * 0.47); g.quadraticCurveTo(cx, base - H * 0.43, cx + W * 0.34, base - H * 0.47); g.stroke();
+  } else if (shape.extra === 'ev') { // traseira limpa, LED total, sem escapamento
+    g.save(); g.shadowColor = '#ff1e3c'; g.shadowBlur = 20; g.fillStyle = '#ff2445';
+    g.fillRect(cx - W * 0.42, base - H * 0.415, W * 0.84, H * 0.045); g.restore();
+    g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(cx - W * 0.42, base - H * 0.398, W * 0.84, 3);
+  } else if (shape.extra === 'v8') { // lanternas redondas duplas
+    for (const sd of [-1, 1]) for (const o of [0.20, 0.32]) {
+      g.save(); g.shadowColor = '#ff1e3c'; g.shadowBlur = 16;
+      g.fillStyle = '#ff1638'; g.beginPath(); g.arc(cx + sd * W * o, base - H * 0.36, H * 0.045, 0, 7); g.fill(); g.restore();
+      g.fillStyle = 'rgba(255,255,255,.8)'; g.beginPath(); g.arc(cx + sd * W * o, base - H * 0.36, H * 0.018, 0, 7); g.fill();
+    }
+  } else if (shape.extra === 'hyper' || shape.extra === 'super') { // barbatana central + difusor agressivo
+    g.fillStyle = 'rgba(8,8,14,.92)';
+    g.beginPath(); g.moveTo(cx - 4, base - H * 0.52); g.lineTo(cx + 4, base - H * 0.52);
+    g.lineTo(cx + 2, base - H * 0.86); g.lineTo(cx - 2, base - H * 0.86); g.closePath(); g.fill();
+    g.fillStyle = accent; g.fillRect(cx - 2, base - H * 0.86, 4, H * 0.34);
+  }
   // pintura metálica: flocos de metal + banda de reflexo do horizonte (verniz)
   g.save(); g.clip(body);
   for (let i = 0; i < 260; i++) {
@@ -1006,7 +1130,7 @@ function audioInit() {
   // pneu virou efeito curto com cooldown grande (pool de 1 elemento, abaixo).
   // pool de elementos por efeito: permite sons sobrepostos sem cortar o anterior
   // sem nitro/whoosh/drift: na corrida só motor + batida
-  for (const name of ['click', 'coin', 'beep', 'beep-final', 'crash', 'crash-soft', 'crash-hard', 'brake', 'drift', 'nitro', 'shift', 'downshift', 'fanfare']) {
+  for (const name of ['click', 'coin', 'beep', 'beep-final', 'crash', 'crash-soft', 'crash-hard', 'nitro', 'shift', 'downshift', 'fanfare']) { // v7: sem pools brake/drift duplicados (loops já existem)
     AudioSys.pools[name] = [makeAudio(`audio/${name}.mp3`, { volume: 0.9 })]; // 1 elemento por efeito: mínimo de decodificadores
     AudioSys.pools[name].idx = 0;
   }
@@ -1174,10 +1298,10 @@ function engineStart() {
   audioInit(); synthResume();
   if (!save.sound || !AudioSys.unlocked) return;
   // loops de arquivo assumem (mídia); síntese fica como camada baixa se rodar
-  for (const k of ['engIdle', 'engLow', 'engMid', 'engHigh', 'wind']) {
-    const el = AudioSys.els[k];
-    if (el && el.paused) tryPlay(el);
-  }
+  // v7 anti-travamento: só 1 loop de motor começa; os outros entram sob
+  // demanda no crossfade (máx. 2 decodificadores de motor por vez).
+  const el0 = AudioSys.els.engLow;
+  if (el0 && el0.paused) tryPlay(el0);
   if (Synth.ok && Synth.ctx && Synth.ctx.state === 'running') {
     Synth.gain.gain.setTargetAtTime(0.035, Synth.ctx.currentTime, 0.15); // camada de presença, bem baixa
   }
@@ -1186,7 +1310,7 @@ function engineStart() {
 function engineUpdate(speed, opts) {
   if (!save.sound || !AudioSys.unlocked) return;
   const now = performance.now();
-  if (now - AudioSys.lastAudioAt < 80) return;
+  if (now - AudioSys.lastAudioAt < 140) return; // ~7x/s: áudio não disputa frame com o render
   AudioSys.lastAudioAt = now;
   const car = CARS.find(c => c.id === save.car) || CARS[0];
   const o = opts || {};
@@ -1201,29 +1325,38 @@ function engineUpdate(speed, opts) {
   // crossfade entre loops idle/low/mid/high conforme RPM (volumes só quando mudam)
   const layers = [['engIdle', 0.30], ['engLow', 0.52], ['engMid', 0.74], ['engHigh', 0.97]];
   const master = AudioSys.wantEngine ? 0.62 * load : 0;
-  for (const [k, center] of layers) {
-    const el = AudioSys.els[k]; if (!el) continue;
-    const w = Math.max(0, 1 - Math.abs(rpm - center) / 0.30);
-    const vol = master * w * w;
-    if (Math.abs(el.volume - vol) > 0.025) el.volume = clamp(vol, 0, 1);
-    const rate = clamp(0.82 + (rpm - center) * 0.85, 0.72, 1.32);
-    if (Math.abs(el.playbackRate - rate) > 0.03) el.playbackRate = rate;
-    if (vol > 0.01 && el.paused) tryPlay(el);
-  }
+  // só as 2 camadas mais próximas do RPM tocam; as outras PAUSAM (antes os
+  // 4 loops + vento + drift + freio decodificavam juntos e travavam o iPhone)
+  const ranked = layers.map(([k, center]) => ({ k, center, w: Math.max(0, 1 - Math.abs(rpm - center) / 0.30) }))
+    .sort((a, b) => b.w - a.w);
+  ranked.forEach(({ k, center, w }, idx) => {
+    const el = AudioSys.els[k]; if (!el) return;
+    const vol = idx < 2 ? Math.round(master * w * w * 20) / 20 : 0; // volume quantizado
+    if (Math.abs(el.volume - vol) > 0.04) el.volume = clamp(vol, 0, 1);
+    if (vol > 0.01) {
+      const rate = clamp(0.82 + (rpm - center) * 0.85, 0.72, 1.32);
+      if (Math.abs(el.playbackRate - rate) > 0.05) el.playbackRate = rate;
+      if (el.paused) tryPlay(el);
+    } else if (!el.paused) el.pause();
+  });
   const wind = AudioSys.els.wind;
   if (wind) {
     const wv = AudioSys.wantEngine ? clamp((speed - 90) / 260, 0, 1) * 0.30 : 0;
-    if (Math.abs(wind.volume - wv) > 0.025) wind.volume = wv;
-    const wr = clamp(0.75 + speed / 420, 0.75, 1.6);
-    if (Math.abs(wind.playbackRate - wr) > 0.04) wind.playbackRate = wr;
-    if (wv > 0.01 && wind.paused) tryPlay(wind);
+    if (Math.abs(wind.volume - wv) > 0.04) wind.volume = Math.round(wv * 20) / 20;
+    if (wv > 0.02) {
+      const wr = clamp(0.75 + speed / 420, 0.75, 1.6);
+      if (Math.abs(wind.playbackRate - wr) > 0.06) wind.playbackRate = wr;
+      if (wind.paused) tryPlay(wind);
+    } else if (!wind.paused) wind.pause();
   }
   // drift/freio em arquivo (loops pré-carregados)
   const setLoopVol = (el, v) => { if (el && Math.abs(el.volume - v) > 0.04) { el.volume = v; if (v > 0 && el.paused) tryPlay(el); if (v === 0 && !el.paused) el.pause(); } };
   setLoopVol(AudioSys.els.drift, o.drifting ? 0.5 : 0);
   setLoopVol(AudioSys.els.brake, o.braking && speed > 70 && !o.drifting ? 0.32 : 0);
-  // camada sintetizada opcional (só se o contexto estiver realmente rodando)
-  if (Synth.ok && Synth.ctx && Synth.ctx.state === 'running') {
+  // camada sintetizada opcional, atualizada 1x a cada 2 chamadas (v7: menos
+  // automação de parâmetros por segundo; drift/freio ficam só nos arquivos)
+  AudioSys.synthTick = (AudioSys.synthTick || 0) + 1;
+  if (Synth.ok && Synth.ctx && Synth.ctx.state === 'running' && AudioSys.synthTick % 2 === 0) {
     const t = Synth.ctx.currentTime;
     const base = 40 + rpm * 175 + (o.nitro ? 12 : 0);
     Synth.osc1.frequency.setTargetAtTime(base, t, 0.04);
@@ -1232,8 +1365,8 @@ function engineUpdate(speed, opts) {
     Synth.filter.frequency.setTargetAtTime(480 + rpm * 2800 + (o.nitro ? 700 : 0), t, 0.06);
     Synth.gain.gain.setTargetAtTime(AudioSys.wantEngine ? 0.030 * load : 0, t, 0.08);
     Synth.noiseGain.gain.setTargetAtTime(AudioSys.wantEngine ? 0.006 + rpm * 0.022 : 0, t, 0.09);
-    Synth.driftGain.gain.setTargetAtTime(o.drifting ? 0.05 : 0, t, 0.07);
-    Synth.brakeGain.gain.setTargetAtTime(o.braking && speed > 70 && !o.drifting ? 0.018 : 0, t, 0.09);
+    if (Synth.driftGain.gain.value) Synth.driftGain.gain.setTargetAtTime(0, t, 0.05);
+    if (Synth.brakeGain.gain.value) Synth.brakeGain.gain.setTargetAtTime(0, t, 0.05);
   }
 }
 function engineStop() {
@@ -1354,7 +1487,7 @@ function startCountdown(sec) {
   stopMenuLoop();
   $('results').classList.add('hidden'); $('hud').classList.remove('hidden'); $('touch').classList.remove('hidden');
   me.progress = 0; me.speed = 0; me.lane = 0; me.nitro = 50; me.tilt = 0; me.steerVel = 0; me.latVel = 0; me.yaw = 0; me.yawVel = 0; me.gear = 1; me.rpm = 0.24; me.pitch = 0; me.roll = 0; me.jumpH = 0; me.jumpVy = 0; me.slip = 0; sparkBurst3d = null;
-  finishedSent = false; rivals.clear();
+  finishedSent = false; finishing = false; xpAwardedThisRace = false; lastXpHtml = ''; rivals.clear();
   if (offlineMode) for (const b of bots) rivals.set(b.id, b);
   buildTrackItems(); jumpT = 0;
   particles.length = 0; raceElapsed = 0; shake = 0;
@@ -1395,18 +1528,19 @@ function resultsPanel(title, sub, rowsHtml, prize, bestHtml, buttonsHtml) {
     `<div class="resBtns">${buttonsHtml}</div></div>`;
 }
 function showSoloResults() {
+  finishing = false;
   const timeMs = raceElapsed;
   const prevBest = save.bestSolo || null;
   const isRecord = !prevBest || timeMs < prevBest;
   if (isRecord) save.bestSolo = Math.round(timeMs);
   const prize = 200 + (isRecord && prevBest ? 300 : 0);
-  save.coins += prize; persist();
+  save.coins += prize; const xpHtml = awardRaceXP(1, 1, 'solo'); persist();
   engineStop(); setMusicMode('menu'); sfxFanfare(); setTimeout(sfxCoin, 650);
   const soloMap = MAPS.find(m => m.id === currentMap);
   $('results').innerHTML = resultsPanel('⏱️ Contra o relógio', soloMap ? esc(soloMap.circuit) : '',
     `<div class="resRow me"><span class="rk">⭐</span>${esc(save.name || 'Você')}<span class="tm">${fmtTime(timeMs)}${isRecord ? ' 🏆' : ''}</span></div>`,
     prize,
-    prevBest && !isRecord ? `<div class="resBest">Seu recorde: ${fmtTime(prevBest)}</div>` : (isRecord ? '<div class="resBest">🏆 Novo recorde pessoal!</div>' : ''),
+    (prevBest && !isRecord ? `<div class="resBest">Seu recorde: ${fmtTime(prevBest)}</div>` : (isRecord ? '<div class="resBest">🏆 Novo recorde pessoal!</div>' : '')) + xpHtml,
     `<button class="primary" id="againBtn">CORRER DE NOVO</button><button class="ghost" id="menuBtn" style="margin-top:0">MENU</button>`);
   $('results').classList.remove('hidden');
   $('hud').classList.add('hidden'); $('touch').classList.add('hidden');
@@ -1545,12 +1679,13 @@ function updateBots(dt) {
   }
 }
 function showOfflineResults() {
+  finishing = false;
   const rows = [{ name: save.name || 'Você', me: true, progress: raceLength, finishMs: raceElapsed },
     ...bots.map(b => ({ name: b.name, progress: Math.min(b.progress, raceLength), finishMs: b.finishMs }))]
     .sort((a, b) => (b.progress - a.progress) || ((a.finishMs ?? 1e12) - (b.finishMs ?? 1e12)));
   const place = rows.findIndex(r => r.me) + 1;
   const prize = PRIZES[Math.min(place, 8) - 1] || 80;
-  save.coins += prize; persist();
+  save.coins += prize; const xpHtml = awardRaceXP(place, rows.length, 'offline'); persist();
   engineStop(); setMusicMode('menu'); sfxFanfare(); setTimeout(sfxCoin, 650);
   const diff = DIFFICULTY[save.difficulty] || DIFFICULTY.normal;
   const offMap = MAPS.find(m => m.id === currentMap);
@@ -1559,7 +1694,7 @@ function showOfflineResults() {
     `${offMap ? esc(offMap.circuit) + ' · ' : ''}Offline · ${diff.label}`,
     rows.map((r, i) => `<div class="resRow ${r.me ? 'me' : ''}"><span class="rk">${i + 1}º</span>${esc(r.name)}${r.me ? ' ⭐' : ''}<span class="tm">${r.finishMs ? fmtTime(r.finishMs) : Math.floor(r.progress) + ' m'}</span></div>`).join(''),
     prize,
-    `<div class="resBest">Seu tempo: ${fmtTime(raceElapsed)}</div>`,
+    `<div class="resBest">Seu tempo: ${fmtTime(raceElapsed)} · Nível ${levelInfo(save.xp).level}</div>` + xpHtml,
     `<button class="primary" id="againBtn">CORRER DE NOVO</button><button class="ghost" id="menuBtn" style="margin-top:0">MENU</button>`);
   $('results').classList.remove('hidden');
   $('hud').classList.add('hidden'); $('touch').classList.add('hidden');
@@ -1873,14 +2008,21 @@ function loop(t) {
     sendTimer += dt;
     if (sendTimer > 0.1) { sendTimer = 0; if (!offlineMode && !soloMode) send({ type: 'state', progress: me.progress, speed: me.speed, lane: me.lane }); }
     if (me.progress >= raceLength && !finishedSent) {
-      finishedSent = true; racing = false;
+      finishedSent = true; racing = false; finishing = true;
       spawnPopup('CHEGADA! 🏁', '#ffd54a');
       spawnFirework(W, H); spawnFirework(W, H); spawnFirework(W, H);
       spawnConfetti(W, H);
-      if (offlineMode) setTimeout(showOfflineResults, 900);
-      else if (soloMode) setTimeout(showSoloResults, 700);
-      else send({ type: 'finish' });
+      if (offlineMode) setTimeout(showOfflineResults, 1100);
+      else if (soloMode) setTimeout(showSoloResults, 900);
+      else send({ type: 'finish' }); // pódio chega no race_results; até lá, coast
     }
+  }
+  if (finishing && !racing) { // cruzei a linha: carro desacelera e a câmera segue (nada de frame parado)
+    me.speed = Math.max(55, me.speed - 95 * dt);
+    me.progress += me.speed / 3.6 * dt;
+    me.lane = lerp(me.lane, 0, 1 - Math.pow(0.01, dt));
+    if (offlineMode) updateBots(dt);
+    engineUpdate(me.speed, { throttle: 0.25 });
   }
   if (countdownOn) { me.gear = 1; me.rpm = 0.35 + 0.55 * Math.abs(Math.sin(performance.now() / 240)); engineUpdate(30, { throttle: 1 }); } // acelerando na largada
   // inclinação suave + vibração em alta velocidade
@@ -1932,7 +2074,7 @@ function loop(t) {
       if (hudCache.rows !== rows) { hudEls.ranking.innerHTML = rows; hudCache.rows = rows; }
     }
   }
-  if (racing || countdownOn) requestAnimationFrame(loop);
+  if (racing || countdownOn || finishing) requestAnimationFrame(loop);
 }
 
 // ---------- cenário ----------
@@ -3056,18 +3198,20 @@ function draw(usingNitro) {
 }
 
 function showResults(results) {
+  finishing = false;
   racing = false; countdownOn = false; soloMode = false; offlineMode = false;
   engineStop(); setMusicMode('menu'); sfxFanfare(); setTimeout(sfxCoin, 650);
   const mine = results.find(r => r.id === myId);
   let prize = 0;
-  if (mine) { prize = PRIZES[Math.min(mine.place, 8) - 1] || 80; save.coins += prize; persist(); }
+  let xpHtml = '';
+  if (mine) { prize = PRIZES[Math.min(mine.place, 8) - 1] || 80; save.coins += prize; xpHtml = awardRaceXP(mine.place, results.length, 'online'); persist(); }
   const mpMap = MAPS.find(m => m.id === currentMap);
   $('results').innerHTML = resultsPanel(
     mine && mine.place === 1 ? '🏆 Vitória!' : '🏁 Resultado',
     `${mpMap ? esc(mpMap.circuit) + ' · ' : ''}Multiplayer`,
     results.map(r => `<div class="resRow ${r.id === myId ? 'me' : ''}"><span class="rk">${r.place}º</span>${esc(r.name)}${r.id === myId ? ' ⭐' : ''}<span class="tm">${r.timeMs ? fmtTime(r.timeMs) : ''}</span></div>`).join(''),
     prize,
-    mine ? `<div class="resBest">Você chegou em ${mine.place}º${mine.timeMs ? ' · ' + fmtTime(mine.timeMs) : ''}</div>` : '',
+    (mine ? `<div class="resBest">Você chegou em ${mine.place}º${mine.timeMs ? ' · ' + fmtTime(mine.timeMs) : ''} · Nível ${levelInfo(save.xp).level}</div>` : '') + xpHtml,
     `<button class="primary" id="menuBtn">VOLTAR AO LOBBY</button>`);
   $('results').classList.remove('hidden');
   $('hud').classList.add('hidden'); $('touch').classList.add('hidden');
@@ -3075,6 +3219,222 @@ function showResults(results) {
   spawnConfetti(canvas.width, canvas.height);
   $('menuBtn').onclick = hideResults;
 }
+
+// ---------- v7.0 configurações, conta/progresso, amigos por código ----------
+const RESOLUTIONS = [
+  { h: 144, label: '144p' }, { h: 240, label: '240p' }, { h: 360, label: '360p' },
+  { h: 480, label: '480p' }, { h: 720, label: '720p HD' }, { h: 1080, label: '1080p Full HD' },
+  { h: 1440, label: 'Full HD+' },
+];
+const PRESET_LABELS = { basico: 'Básico', medio: 'Médio', alto: 'Alto', ultra: 'Ultra' };
+function applyDisplaySettings() {
+  document.body.dataset.hud = save.settings.hud;
+  if (window.Race3D && Race3D.setDisplay) Race3D.setDisplay({ resH: save.settings.resolution, preset: save.settings.preset });
+  resize();
+}
+let pendingResolution = null;
+function renderSettings() {
+  const li = levelInfo(save.xp);
+  $('setLevel').textContent = 'Nível ' + li.level;
+  $('setXpTxt').textContent = save.xp.toLocaleString('pt-BR') + ' XP · ' + save.races + ' corridas';
+  $('setXpFill').style.width = li.pct + '%';
+  $('setXpNext').textContent = `Faltam ${(li.span - li.into).toLocaleString('pt-BR')} XP pro nível ${li.level + 1} (bônus de ${250 * (li.level + 1)} moedas ao subir)`;
+  $('setName').value = save.name || '';
+  $('setPlayerCode').value = save.playerCode;
+  const mc = $('myPlayerCode'); if (mc) mc.textContent = save.playerCode;
+  document.querySelectorAll('#hudSeg button').forEach(b => b.classList.toggle('sel', b.dataset.hud === save.settings.hud));
+  document.querySelectorAll('#presetSeg button').forEach(b => b.classList.toggle('sel', b.dataset.preset === save.settings.preset));
+  $('resSeg').innerHTML = RESOLUTIONS.map(r =>
+    `<button data-res="${r.h}" class="${save.settings.resolution === r.h ? 'sel' : ''}">${r.label}</button>`).join('');
+  $('resSeg').querySelectorAll('button').forEach(b => b.onclick = () => {
+    const h = +b.dataset.res;
+    if (h === save.settings.resolution) return;
+    pendingResolution = h;
+    const label = RESOLUTIONS.find(r => r.h === h).label;
+    $('resConfirmTxt').innerHTML = `Aplicar resolução <b>${label}</b> agora? ${h >= 1080 ? 'Fica mais bonito, mas pode pesar no aparelho.' : 'Fica mais leve e rápido.'}`;
+    $('resConfirm').classList.remove('hidden');
+  });
+  $('setSoundBtn').textContent = save.sound ? '🔊 Som ligado' : '🔇 Som desligado';
+  renderFriends();
+}
+function openSettings() { renderSettings(); $('settingsOverlay').classList.remove('hidden'); }
+function closeSettings() { $('settingsOverlay').classList.add('hidden'); pendingResolution = null; $('resConfirm').classList.add('hidden'); }
+$('settingsBtn').onclick = openSettings;
+$('settingsClose').onclick = closeSettings;
+$('settingsOverlay').addEventListener('click', e => { if (e.target === $('settingsOverlay')) closeSettings(); });
+document.querySelectorAll('#hudSeg button').forEach(b => b.onclick = () => {
+  save.settings.hud = b.dataset.hud; persist(); applyDisplaySettings(); renderSettings();
+});
+document.querySelectorAll('#presetSeg button').forEach(b => b.onclick = () => {
+  save.settings.preset = b.dataset.preset; persist(); applyDisplaySettings(); renderSettings();
+  spawnPopup('Gráficos: ' + PRESET_LABELS[save.settings.preset], '#ffffff');
+});
+$('resConfirmYes').onclick = () => {
+  if (!pendingResolution) return;
+  save.settings.resolution = pendingResolution; pendingResolution = null;
+  $('resConfirm').classList.add('hidden');
+  persist(); applyDisplaySettings(); renderSettings(); // aplica na hora
+};
+$('resConfirmNo').onclick = () => { pendingResolution = null; $('resConfirm').classList.add('hidden'); renderSettings(); };
+$('setNameSave').onclick = () => {
+  save.name = $('setName').value.trim().slice(0, 20) || 'Piloto';
+  $('name').value = save.name; persist(); sendHello(); renderSettings();
+  $('loginMsg').textContent = '✅ Nome salvo: ' + save.name;
+};
+$('setSoundBtn').onclick = () => { document.querySelector('.soundBtn').click(); renderSettings(); };
+function copyText(txt, msgEl) {
+  const done = () => { if (msgEl) msgEl.textContent = '📋 Copiado: ' + txt.slice(0, 40) + (txt.length > 40 ? '…' : ''); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done).catch(done);
+  else done();
+}
+$('copyCodeBtn').onclick = () => copyText(save.playerCode, $('loginMsg'));
+const _cc2 = $('copyCodeBtn2'); if (_cc2) _cc2.onclick = () => copyText(save.playerCode, $('friendMsg'));
+// Login Google/Facebook: interface e arquitetura prontas, SEM fingir login.
+// Pra ativar de verdade faltam os aplicativos de desenvolvedor do Halano
+// (Google Cloud + Meta for Developers) e um banco de dados no servidor —
+// passo a passo no README. Até lá, progresso local + código de backup.
+for (const [id, prov] of [['loginGoogle', 'Google'], ['loginFacebook', 'Facebook']]) {
+  $(id).onclick = () => {
+    $('loginMsg').innerHTML = `🔐 Login com <b>${prov}</b> ainda não está ativo: falta conectar a conta de desenvolvedor ${prov === 'Google' ? 'do Google' : 'da Meta/Facebook'} do Halano e o banco de dados do jogo. Seu progresso continua salvo neste aparelho — use o <b>código de backup</b> abaixo pra não perder nada.`;
+  };
+}
+function exportProgress() {
+  const payload = { v: 7, at: Date.now(), save };
+  const json = JSON.stringify(payload);
+  let sum = 0; for (let i = 0; i < json.length; i++) sum = (sum * 31 + json.charCodeAt(i)) >>> 0;
+  return 'ANB1.' + btoa(unescape(encodeURIComponent(json))) + '.' + sum.toString(36);
+}
+function importProgress(code) {
+  const parts = String(code || '').trim().split('.');
+  if (parts.length !== 3 || parts[0] !== 'ANB1') throw new Error('formato');
+  const json = decodeURIComponent(escape(atob(parts[1])));
+  let sum = 0; for (let i = 0; i < json.length; i++) sum = (sum * 31 + json.charCodeAt(i)) >>> 0;
+  if (sum.toString(36) !== parts[2]) throw new Error('checksum');
+  const payload = JSON.parse(json);
+  if (!payload.save || typeof payload.save !== 'object') throw new Error('payload');
+  for (const k of Object.keys(save)) delete save[k];
+  Object.assign(save, payload.save);
+  persist(); renderGarage(); renderMaps(); renderShop(); applyDisplaySettings(); renderSettings(); sendHello();
+}
+$('exportBtn').onclick = () => {
+  $('backupCode').value = exportProgress();
+  copyText($('backupCode').value, $('backupMsg'));
+  $('backupMsg').textContent = '✅ Código de backup gerado e copiado. Guarde num lugar seguro — ele restaura moedas, carros, nível e amigos.';
+};
+$('importBtn').onclick = () => {
+  try { importProgress($('backupCode').value); $('backupMsg').textContent = '✅ Progresso importado com sucesso!'; }
+  catch (e) { $('backupMsg').textContent = '❌ Código inválido ou incompleto. Confira e tente de novo.'; }
+};
+
+// ----- amigos por código: presença, pedido, convite, DM privada -----
+const presence = new Map(); // code -> {online,name,level,inRoom}
+let pendingInviteCode = null, dmWith = null;
+const dmLogs = new Map(); // code -> [{mine,text,fromName}]
+function sendHello() {
+  send({ type: 'hello', playerCode: save.playerCode, name: save.name || 'Piloto',
+    level: levelInfo(save.xp).level, watch: save.friends.map(f => f.code) });
+}
+function renderFriends() {
+  const mc = $('myPlayerCode'); if (mc) mc.textContent = save.playerCode;
+  const ul = $('friendsList'); if (!ul) return;
+  if (!save.friends.length) {
+    ul.innerHTML = '<li><span class="fInfo">Nenhum amigo ainda.<small>Peça o código AN-XXXXXX do seu amigo e adicione acima.</small></span></li>';
+    return;
+  }
+  ul.innerHTML = save.friends.map(f => {
+    const pr = presence.get(f.code);
+    const on = !!(pr && pr.online);
+    return `<li><span class="dot ${on ? 'on' : ''}"></span>
+      <span class="fInfo"><b>${esc((pr && pr.name) || f.name || 'Piloto')}</b>${pr && pr.level ? ' · Nível ' + pr.level : ''}
+      <small>${esc(f.code)} · ${on ? (pr.inRoom ? 'online (numa sala)' : 'online agora') : 'offline'}</small></span>
+      <button data-invite="${esc(f.code)}" ${on ? '' : 'disabled'}>🏁 Convidar</button>
+      <button data-dm="${esc(f.code)}" ${on ? '' : 'disabled'}>💬 Chat</button>
+      <button data-unfriend="${esc(f.code)}" title="Remover amigo">✕</button></li>`;
+  }).join('');
+  ul.querySelectorAll('[data-invite]').forEach(b => b.onclick = () => inviteFriend(b.dataset.invite));
+  ul.querySelectorAll('[data-dm]').forEach(b => b.onclick = () => openFriendDm(b.dataset.dm));
+  ul.querySelectorAll('[data-unfriend]').forEach(b => b.onclick = () => {
+    save.friends = save.friends.filter(f => f.code !== b.dataset.unfriend);
+    persist(); sendHello(); renderFriends();
+  });
+}
+function inviteFriend(code) {
+  if (roomCode) { send({ type: 'race_invite', toCode: code, roomCode }); $('friendMsg').textContent = '📨 Convite enviado!'; }
+  else { pendingInviteCode = code; $('friendMsg').textContent = 'Criando sala e enviando o convite…'; createRoom(); }
+}
+function showRaceInvite(m) {
+  let toast = $('inviteToast');
+  if (toast) toast.remove();
+  toast = document.createElement('div'); toast.id = 'inviteToast';
+  toast.innerHTML = `<span>🏁 <b>${esc(m.fromName)}</b> te convidou pra corrida!</span>
+    <button id="inviteAccept" class="primary" style="width:auto">Entrar</button>
+    <button id="inviteDecline">Agora não</button>`;
+  document.body.appendChild(toast);
+  const kill = () => toast.remove();
+  setTimeout(kill, 30000);
+  toast.querySelector('#inviteDecline').onclick = kill;
+  toast.querySelector('#inviteAccept').onclick = () => {
+    kill();
+    if (roomCode && roomCode !== m.roomCode) { send({ type: 'leave_room' }); setTimeout(() => joinRoom(m.roomCode), 350); }
+    else if (!roomCode) joinRoom(m.roomCode);
+    showTab('jogar');
+  };
+  sfxBeep(true);
+}
+function showFriendRequest(m) {
+  const box = $('friendRequests'); if (!box) return;
+  const div = document.createElement('div'); div.className = 'friendReq';
+  div.innerHTML = `<span style="flex:1">👋 <b>${esc(m.fromName)}</b> (${esc(m.fromCode)}) quer ser seu amigo</span>
+    <button class="primary" style="width:auto">Aceitar</button><button>Recusar</button>`;
+  box.appendChild(div);
+  const [acc, dec] = div.querySelectorAll('button');
+  acc.onclick = () => { send({ type: 'friend_accept', toCode: m.fromCode }); div.remove(); };
+  dec.onclick = () => div.remove();
+  showTab('amigos');
+}
+$('addFriendBtn').onclick = () => {
+  const code = $('friendCodeInput').value.trim().toUpperCase();
+  if (!/^AN-[A-Z0-9]{6}$/.test(code)) { $('friendMsg').textContent = '❌ Código inválido — o formato é AN-XXXXXX.'; return; }
+  if (code === save.playerCode) { $('friendMsg').textContent = '😄 Esse é o seu próprio código.'; return; }
+  if (save.friends.some(f => f.code === code)) { $('friendMsg').textContent = 'Vocês já são amigos.'; return; }
+  send({ type: 'presence_query', codes: [code] });
+  send({ type: 'friend_request', toCode: code });
+  $('friendMsg').textContent = '📨 Pedido de amizade enviado pra ' + code + ' (ele precisa estar com o jogo aberto).';
+  $('friendCodeInput').value = '';
+};
+function openFriendDm(code) {
+  dmWith = code;
+  const f = save.friends.find(x => x.code === code);
+  const pr = presence.get(code);
+  $('friendDm').classList.remove('hidden');
+  $('friendDmTitle').textContent = '💬 ' + ((pr && pr.name) || (f && f.name) || code);
+  renderFriendDm();
+  $('friendDmInput').focus();
+}
+function renderFriendDm() {
+  const log = $('friendDmLog'); if (!log || !dmWith) return;
+  log.innerHTML = (dmLogs.get(dmWith) || []).map(m =>
+    `<div class="${m.mine ? 'mine' : ''}"><b>${m.mine ? 'Você' : esc(m.fromName)}:</b> ${esc(m.text)}</div>`).join('');
+  log.scrollTop = 1e9;
+}
+function receiveFriendDm(m) {
+  const code = m.mine ? m.toCode : m.fromCode;
+  if (!dmLogs.has(code)) dmLogs.set(code, []);
+  dmLogs.get(code).push(m);
+  if (dmWith === code) renderFriendDm();
+  else if (!m.mine) { $('friendMsg').textContent = `💬 Nova mensagem de ${m.fromName} — toque em Chat na lista de amigos.`; sfxBeep(false); }
+}
+function sendFriendDm() {
+  const text = $('friendDmInput').value.trim();
+  if (!text || !dmWith) return;
+  send({ type: 'dm_code', toCode: dmWith, text });
+  $('friendDmInput').value = '';
+}
+$('friendDmSend').onclick = sendFriendDm;
+$('friendDmInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendFriendDm(); });
+renderFriends();
+applyDisplaySettings();
+
 if (window.Race3D) Race3D.init();
 resize();
 renderMaps(); // agora com o traçado pronto pro cartão do circuito

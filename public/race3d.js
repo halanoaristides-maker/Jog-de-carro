@@ -1,4 +1,4 @@
-// Asfalto Neon 6.0 — renderizador 3D + showroom/pódio do menu (WebGL/Three.js) da corrida.
+// Asfalto Neon 7.0 — renderizador 3D + showroom/pódio do menu (WebGL/Three.js) da corrida.
 // Arte e modelos 100% originais e procedurais (texturas e geometria geradas
 // por código). Se o Three.js (CDN) ou o WebGL falharem, `supported` fica
 // false e o game.js mantém o renderizador canvas 2D — menu, multiplayer,
@@ -14,6 +14,15 @@
 
   let renderer = null, scene = null, camera = null, canvasEl = null;
   let supported = false, builtMap = null, quality = 1, frameEma = 16, qualTimer = 0;
+  // v7.0: resolução (144p…Full HD+) e preset gráfico escolhidos nas configurações
+  let displayResH = 1080, presetName = 'alto';
+  const PRESETS = {
+    basico: { shadow: 0,    particle: 0.30, detail: 0.45, fogFar: 0.55, env: 0.45, clouds: 10 },
+    medio:  { shadow: 1024, particle: 0.60, detail: 0.70, fogFar: 0.78, env: 0.80, clouds: 20 },
+    alto:   { shadow: 2048, particle: 1.00, detail: 1.00, fogFar: 1.00, env: 1.15, clouds: 34 },
+    ultra:  { shadow: 4096, particle: 1.45, detail: 1.30, fogFar: 1.18, env: 1.45, clouds: 48 },
+  };
+  const preset = () => PRESETS[presetName] || PRESETS.alto;
   let sunLight = null, hemiLight = null, neonFill1 = null, neonFill2 = null, skyMat = null, sunSprite = null, cloudGroup = null;
   let mountainGroup = null, stars = null, lampGlows = [], streaks = [], chevrons = [];
   let viaducts = [], trafficLights = [], finishGantry = null, startGantry = null;
@@ -270,22 +279,22 @@
   const cyl = (r1, r2, h, seg) => new THREE.CylinderGeometry(r1, r2, h, seg || 14);
 
   // ---------- carro 3D original (silhueta extrudada) ----------
-  const CAR_SHAPES = [ // silhuetas originais inspiradas nas referências (sem marcas reais)
-    { len: 4.28, cab: 1.02, wing: 0.42, stripe: 1, suv: 0.18, kind: 'hatch' },   // Vetor Hatch
-    { len: 4.72, cab: 0.88, wing: 0.50, stripe: 0, suv: 0, kind: 'sedan' },      // Impulso Sedan
-    { len: 4.55, cab: 0.80, wing: 0.78, stripe: 1, suv: 0, kind: 'coupe' },      // Falcão GT
-    { len: 4.60, cab: 0.78, wing: 0.88, stripe: 0, suv: 0, kind: 'coupe' },      // Tempestade R
-    { len: 4.50, cab: 0.76, wing: 0.82, stripe: 1, suv: 0, kind: 'coupe' },      // Cometa S
-    { len: 4.70, cab: 0.74, wing: 0.95, stripe: 0, suv: 0, kind: 'super' },      // Vórtex V10
-    { len: 4.75, cab: 0.72, wing: 0.86, stripe: 2, suv: 0, kind: 'hyper' },      // Aurora Hyper GT
-    { len: 4.80, cab: 0.70, wing: 1.05, stripe: 2, suv: 0, kind: 'hyper' },      // Eclipse Neon X
-    { len: 4.05, cab: 1.00, wing: 0.36, stripe: 0, suv: 0.12, kind: 'hatch' },   // Pico City
-    { len: 4.96, cab: 0.82, wing: 0.46, stripe: 0, suv: 0, kind: 'ev' },         // Onda Elétrica (sedã esportivo, LED total)
-    { len: 4.86, cab: 0.98, wing: 0.52, stripe: 0, suv: 0.30, kind: 'suv' },     // Duna Coupé (SUV coupé)
-    { len: 4.54, cab: 0.72, wing: 0.58, stripe: 0, suv: 0, kind: 'v8' },         // Rubi V8 (esportivo vermelho das refs)
-    { len: 4.84, cab: 0.68, wing: 1.12, stripe: 2, suv: 0, kind: 'hyper' },      // Zênite Absoluto
+  const CAR_SHAPES = [ // MESMA ordem de CARS no game.js; silhueta própria por modelo
+    { len: 4.15, cab: 1.06, wing: 0.40, stripe: 0, suv: 0.16, kind: 'hatch', width: 1.78, wheelR: 0.34, light: 'split', exhaust: 1 }, // Vetor Hatch
+    { len: 3.95, cab: 1.02, wing: 0.36, stripe: 0, suv: 0.12, kind: 'hatch', width: 1.70, wheelR: 0.32, light: 'split', exhaust: 1 }, // Pico City
+    { len: 4.72, cab: 0.88, wing: 0.42, stripe: 0, suv: 0,    kind: 'sedan', width: 1.84, wheelR: 0.35, light: 'bar',   exhaust: 2 }, // Impulso Sedan
+    { len: 4.55, cab: 0.80, wing: 0.72, stripe: 1, suv: 0,    kind: 'coupe', width: 1.88, wheelR: 0.37, light: 'split', exhaust: 2 }, // Falcão GT
+    { len: 4.60, cab: 0.78, wing: 0.84, stripe: 0, suv: 0,    kind: 'coupe', width: 1.92, wheelR: 0.38, light: 'bar',   exhaust: 4 }, // Tempestade R
+    { len: 4.50, cab: 0.76, wing: 0.78, stripe: 1, suv: 0,    kind: 'super', width: 1.94, wheelR: 0.39, light: 'bar',   exhaust: 2 }, // Cometa S
+    { len: 4.70, cab: 0.74, wing: 0.92, stripe: 0, suv: 0,    kind: 'super', width: 1.98, wheelR: 0.40, light: 'split', exhaust: 4 }, // Vórtex V10
+    { len: 4.96, cab: 0.82, wing: 0.38, stripe: 0, suv: 0,    kind: 'ev',    width: 1.90, wheelR: 0.38, light: 'full',  exhaust: 0 }, // Onda Elétrica
+    { len: 4.86, cab: 1.02, wing: 0.52, stripe: 0, suv: 0.34, kind: 'suv',   width: 1.96, wheelR: 0.42, light: 'full',  exhaust: 2 }, // Duna Coupé
+    { len: 4.75, cab: 0.72, wing: 0.86, stripe: 2, suv: 0,    kind: 'hyper', width: 2.00, wheelR: 0.40, light: 'bar',   exhaust: 4 }, // Aurora Hyper GT
+    { len: 4.80, cab: 0.70, wing: 1.02, stripe: 2, suv: 0,    kind: 'hyper', width: 2.04, wheelR: 0.41, light: 'full',  exhaust: 2 }, // Eclipse Neon X
+    { len: 4.54, cab: 0.72, wing: 0.54, stripe: 0, suv: 0,    kind: 'v8',    width: 1.96, wheelR: 0.39, light: 'round', exhaust: 3 }, // Rubi V8
+    { len: 4.84, cab: 0.68, wing: 1.10, stripe: 2, suv: 0,    kind: 'hyper', width: 2.08, wheelR: 0.42, light: 'full',  exhaust: 4 }, // Zênite Absoluto
   ];
-  const ACCENTS = ['#00e5ff', '#ffd54a', '#ff2e88', '#ffffff', '#76ff03', '#e040fb', '#40c4ff', '#ffea00', '#69f0ae', '#40c4ff', '#ffab40', '#ffffff', '#b388ff'];
+  const ACCENTS = ['#00e5ff', '#69f0ae', '#ffd54a', '#ff5722', '#b388ff', '#00e5ff', '#ffd54a', '#40c4ff', '#ffab40', '#e040fb', '#7c4dff', '#ffffff', '#b388ff'];
   function bodyGeometry(shape, width, cabOnly) {
     const L = shape.len / 2;
     const s = new THREE.Shape();
@@ -325,13 +334,13 @@
     const ledRed = new THREE.MeshStandardMaterial({ color: 0x330008, emissive: 0xff1638, emissiveIntensity: 2.4 });
     const ledWhite = new THREE.MeshStandardMaterial({ color: 0x222222, emissive: 0xfff2cf, emissiveIntensity: 2.8 });
 
-    const L = shape.len / 2, W = 1.86;
+    const L = shape.len / 2, W = shape.width || 1.86;
     const paintParts = [{ geo: bodyGeometry(shape, W - 0.2, false), y: shape.suv }];
     // para-lamas largos
     for (const sd of [-1, 1]) for (const zz of [-1.42, 1.42])
       paintParts.push({ geo: box(0.16, 0.34, 1.02), x: sd * (W / 2 - 0.02), y: 0.48 + shape.suv, z: zz });
     // aerofólio
-    const wingK = cust.wing === 0 ? 0.35 : cust.wing === 2 ? 1.45 : 1;
+    const wingK = cust.wing === 0 ? 0.12 : cust.wing === 1 ? 0.55 : cust.wing === 3 ? 1.55 : 1; // Sem/Baixo/Normal/GT alto
     paintParts.push({ geo: box(W * 0.94, 0.07, 0.42), y: 0.62 + (shape.wing - 0.34) * wingK, z: L - 0.16, rx: -0.10 });
     const paintMesh = new THREE.Mesh(mergeParts(paintParts), paint);
     paintMesh.castShadow = true;
@@ -359,9 +368,20 @@
       for (const ox of offs) parts.push({ geo: box(0.20, 0.035, shape.len * 0.72), x: ox, y: 0.845 + shape.suv, z: -0.25 });
       group.add(new THREE.Mesh(mergeParts(parts), accent));
     }
-    // barra de LED traseira + faróis
-    const ledParts = [{ geo: box(W * 0.82, 0.09, 0.06), y: 0.66 + shape.suv, z: L + 0.045 }];
-    group.add(new THREE.Mesh(mergeParts(ledParts), ledRed));
+    // lanternas conforme o modelo: barra, dividida, total (EV/SUV) ou redondas (V8)
+    if (shape.light === 'round') {
+      const parts = [];
+      for (const sd of [-1, 1]) for (const o of [0.38, 0.62])
+        parts.push({ geo: cyl(0.11, 0.11, 0.07, 16), x: sd * o, y: 0.66 + shape.suv, z: L + 0.04, rx: Math.PI / 2 });
+      group.add(new THREE.Mesh(mergeParts(parts), ledRed));
+    } else if (shape.light === 'split') {
+      const parts = [-1, 1].map(sd => ({ geo: box(W * 0.30, 0.11, 0.06), x: sd * W * 0.27, y: 0.66 + shape.suv, z: L + 0.045, ry: sd * -0.10 }));
+      group.add(new THREE.Mesh(mergeParts(parts), ledRed));
+    } else {
+      const wFrac = shape.light === 'full' ? 0.90 : 0.82;
+      const ledParts = [{ geo: box(W * wFrac, shape.light === 'full' ? 0.13 : 0.09, 0.06), y: 0.66 + shape.suv, z: L + 0.045 }];
+      group.add(new THREE.Mesh(mergeParts(ledParts), ledRed));
+    }
     const headParts = [
       { geo: box(0.52, 0.10, 0.06), x: -0.58, y: 0.56, z: -L - 0.01, ry: 0.18 },
       { geo: box(0.52, 0.10, 0.06), x: 0.58, y: 0.56, z: -L - 0.01, ry: -0.18 },
@@ -369,9 +389,11 @@
     group.add(new THREE.Mesh(mergeParts(headParts), ledWhite));
     // escapamentos
     const exParts = [];
-    for (const ox of [-0.52, -0.34, 0.34, 0.52])
+    const exXs = shape.exhaust === 0 ? [] : shape.exhaust === 1 ? [0.48] : shape.exhaust === 2 ? [-0.48, 0.48]
+      : shape.exhaust === 3 ? [-0.22, 0, 0.22] : [-0.56, -0.38, 0.38, 0.56];
+    for (const ox of exXs)
       exParts.push({ geo: cyl(0.055, 0.065, 0.22, 10), x: ox, y: 0.30, z: L + 0.10, rx: Math.PI / 2 });
-    group.add(new THREE.Mesh(mergeParts(exParts), chrome));
+    if (exParts.length) group.add(new THREE.Mesh(mergeParts(exParts), chrome));
 
     // detalhes por tipo de carroceria (referências: EV/SUV coupé/V8/hatch)
     if (shape.kind === 'ev' || shape.kind === 'suv') { // barra de LED larga + traseira limpa
@@ -388,19 +410,21 @@
     // rodas (girando + esterçando na frente)
     const tireMat = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.92, metalness: 0.05 });
     const wheels = [];
+    const wheelR = shape.wheelR || 0.37;
     const wheelGeo = mergeParts([
-      { geo: cyl(0.37, 0.37, 0.30, 22), rz: Math.PI / 2 },
+      { geo: cyl(wheelR, wheelR, 0.30, 22), rz: Math.PI / 2 },
     ]);
     const hubGeo = mergeParts([
-      { geo: cyl(0.21, 0.21, 0.32, 12), rz: Math.PI / 2 },
+      { geo: cyl(wheelR * 0.57, wheelR * 0.57, 0.32, 12), rz: Math.PI / 2 },
       { geo: box(0.34, 0.40, 0.07) }, { geo: box(0.34, 0.40, 0.07), rx: Math.PI / 3 },
       { geo: box(0.34, 0.40, 0.07), rx: -Math.PI / 3 },
     ]);
     for (const [wx, wz, front] of [[-0.84, -1.42, 1], [0.84, -1.42, 1], [-0.84, 1.42, 0], [0.84, 1.42, 0]]) {
-      const steerG = new THREE.Group(); steerG.position.set(wx, 0.37, wz);
+      const steerG = new THREE.Group(); steerG.position.set(wx * (W / 1.86), wheelR, wz);
       const spinG = new THREE.Group();
       const tire = new THREE.Mesh(wheelGeo, tireMat); tire.castShadow = true;
-      const hub = new THREE.Mesh(hubGeo, cust.wheels === 1 ? dark : cust.wheels === 2 ? accent : chrome);
+      const gold = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 1, roughness: 0.28, envMap, envMapIntensity: 1.3 });
+      const hub = new THREE.Mesh(hubGeo, cust.wheels === 1 ? dark : cust.wheels === 2 ? accent : cust.wheels === 3 ? gold : chrome);
       spinG.add(tire); spinG.add(hub); steerG.add(spinG);
       group.add(steerG);
       wheels.push({ steerG, spinG, front: !!front });
@@ -481,7 +505,7 @@
     const map = state.map, theme = THEMES[map] || THEMES.cidade;
     if (scene) { scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); } }); }
     scene = new THREE.Scene();
-    scene.fog = new THREE.Fog(theme.fog, theme.fogNear, theme.fogFar);
+    scene.fog = new THREE.Fog(theme.fog, theme.fogNear, theme.fogFar * preset().fogFar);
     envMap = makeEnvMap(map);
     glowTex = radialTex('rgba(255,240,200,1)', 'rgba(255,240,200,0)');
     streakTex = makeTex(64, 256, (g, w, h) => {
@@ -519,9 +543,10 @@
     hemiLight = new THREE.HemisphereLight(theme.hemiSky, theme.hemiGround, theme.hemiI);
     scene.add(hemiLight);
     sunLight = new THREE.DirectionalLight(theme.sun, theme.sunI);
-    sunLight.castShadow = true;
+    sunLight.castShadow = preset().shadow > 0;
     const coarse = matchMedia('(pointer:coarse)').matches;
-    sunLight.shadow.mapSize.set(coarse ? 1024 : 2048, coarse ? 1024 : 2048);
+    const shadowSize = Math.min(preset().shadow || 1024, coarse ? 2048 : 4096);
+    sunLight.shadow.mapSize.set(shadowSize, shadowSize);
     sunLight.shadow.camera.left = -70; sunLight.shadow.camera.right = 70;
     sunLight.shadow.camera.top = 70; sunLight.shadow.camera.bottom = -70;
     sunLight.shadow.camera.near = 10; sunLight.shadow.camera.far = 320;
@@ -582,7 +607,7 @@
     // nuvens + montanhas + estrelas (seguem o jogador)
     cloudGroup = new THREE.Group();
     const cTex = cloudTex();
-    for (let i = 0; i < 34; i++) {
+    for (let i = 0; i < preset().clouds; i++) {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({
         map: cTex, transparent: true, depthWrite: false, fog: false,
         opacity: map === 'neon' ? 0.16 : 0.5 + hash(i * 7) * 0.4,
@@ -647,7 +672,7 @@
         const seed = Math.floor(s / 27) * 31 + (side > 0 ? 7 : 0) + (map === 'costa' ? 500 : map === 'neon' ? 900 : 0);
         const roll = hash(seed);
         if (map === 'costa' && side > 0) continue;              // mar à direita
-        if (roll < 0.16) continue;                              // esquina/respiro
+        if (roll < 0.16 / preset().detail) continue;           // esquina/respiro (densidade do preset)
         const depth = 13 + hash(seed + 1) * 8;
         const width = 17 + hash(seed + 2) * 9;
         const height = lerp(theme.buildingH[0], theme.buildingH[1], Math.pow(hash(seed + 3), 1.4));
@@ -706,7 +731,7 @@
           palmSpots.push({ s, off: ROAD_HALF + 8 + hash(seed + 1) * 9, seed });
           continue;
         }
-        if (roll > (map === 'costa' ? 0.62 : 0.5)) continue;
+        if (roll > Math.min(0.92, (map === 'costa' ? 0.62 : 0.5) * preset().detail)) continue;
         const off = ROAD_HALF + 4.4 + hash(seed + 1) * 1.4; // copa/frondes fora do asfalto
         if (map === 'costa') palmSpots.push({ s, off, seed });
         else { trunkSpots.push({ s, off, side, seed }); canopySpots.push({ s, off, side, seed }); }
@@ -888,6 +913,115 @@
       scene.add(gBoard);
     }
 
+
+    // v7.0: entorno bem mais detalhado por mapa — TUDO fora do asfalto
+    // (calçada ou além; auditoria decorClearance continua valendo).
+    {
+      const hedgeMat = new THREE.MeshStandardMaterial({ color: map === 'neon' ? 0x14402c : 0x2f7d3a, roughness: 1 });
+      const benchMat = new THREE.MeshStandardMaterial({ color: 0x7a5a3a, roughness: 0.9 });
+      const awningCols = [0xd84315, 0x00897b, 0x3949ab, 0xf9a825, 0x8e24aa];
+      const hedgeSpots = [], benchSpots = [], awningSpots = [];
+      for (let sAt = 30; sAt < state.raceLength + 60; sAt += 34) {
+        for (const side of [-1, 1]) {
+          if (map === 'costa' && side > 0) continue; // mar
+          const seed = Math.floor(sAt / 34) * 57 + (side > 0 ? 19 : 0);
+          if (hash(seed) < 0.62 * preset().detail) hedgeSpots.push({ s: sAt, side, seed });
+          if (hash(seed + 3) < 0.30 * preset().detail) benchSpots.push({ s: sAt + 12, side, seed });
+          if (map !== 'costa' && hash(seed + 6) < 0.42 * preset().detail)
+            awningSpots.push({ s: sAt + 6, side, seed }); // toldos de lojas na calçada
+        }
+      }
+      const place = (mesh, spots, off, y, scaleFn) => {
+        spots.forEach((t, i) => {
+          const f = trackFrame(state, clamp(t.s, 0, state.raceLength), t.side * off / LANE_M);
+          dummy.position.set(f.x, f.y + y, f.z);
+          dummy.rotation.set(0, -f.h, 0);
+          const sc = scaleFn ? scaleFn(t) : [1, 1, 1];
+          dummy.scale.set(sc[0], sc[1], sc[2]); dummy.updateMatrix();
+          mesh.setMatrixAt(i, dummy.matrix);
+        });
+        mesh.frustumCulled = false; mesh.castShadow = preset().shadow > 0;
+        scene.add(mesh);
+      };
+      if (hedgeSpots.length) place(new THREE.InstancedMesh(box(1.15, 0.95, 7.5), hedgeMat, hedgeSpots.length),
+        hedgeSpots, ROAD_HALF + 4.15, 0.55, t => [1, 0.85 + hash(t.seed) * 0.5, 0.8 + hash(t.seed + 1) * 0.7]);
+      if (benchSpots.length) place(new THREE.InstancedMesh(mergeParts([
+        { geo: box(0.55, 0.09, 2.1), y: 0.48 }, { geo: box(0.09, 0.55, 2.1), x: 0.26, y: 0.78 },
+        { geo: box(0.5, 0.45, 0.12), z: -0.9, y: 0.23 }, { geo: box(0.5, 0.45, 0.12), z: 0.9, y: 0.23 },
+      ]), benchMat, benchSpots.length), benchSpots, ROAD_HALF + 3.05, 0.14, null);
+      if (awningSpots.length) {
+        const awn = new THREE.InstancedMesh(box(2.6, 0.12, 9), new THREE.MeshStandardMaterial({ roughness: 0.8 }), awningSpots.length);
+        awningSpots.forEach((t, i) => {
+          const f = trackFrame(state, clamp(t.s, 0, state.raceLength), t.side * (ROAD_HALF + 5.6) / LANE_M);
+          dummy.position.set(f.x, f.y + 3.6, f.z);
+          dummy.rotation.set(0, -f.h, t.side * 0.38);
+          dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+          awn.setMatrixAt(i, dummy.matrix);
+          awn.setColorAt(i, new THREE.Color(awningCols[Math.floor(hash(t.seed) * awningCols.length)]));
+        });
+        awn.frustumCulled = false; scene.add(awn);
+      }
+      // segunda fileira de prédios ao fundo (profundidade de cidade) + farol na costa
+      if (map !== 'costa') {
+        const farSpots = [];
+        for (let sAt = -80; sAt < state.raceLength + 200; sAt += 58) {
+          for (const side of [-1, 1]) {
+            const seed = Math.floor(sAt / 58) * 71 + (side > 0 ? 23 : 0);
+            if (hash(seed) < 0.25) continue;
+            farSpots.push({ s: sAt, side, seed });
+          }
+        }
+        const farMat = new THREE.MeshStandardMaterial({ color: map === 'neon' ? 0x141a3d : 0x8fa8c4, roughness: 0.95 });
+        const far = new THREE.InstancedMesh(box(1, 1, 1), farMat, farSpots.length);
+        farSpots.forEach((t, i) => {
+          const off = ROAD_HALF + 46 + hash(t.seed + 1) * 42;
+          const f = trackFrame(state, clamp(t.s, 0, state.raceLength), t.side * off / LANE_M);
+          const hgt = 26 + hash(t.seed + 2) * 52;
+          dummy.position.set(f.x, f.y + hgt / 2 - 1, f.z);
+          dummy.rotation.set(0, -f.h, 0);
+          dummy.scale.set(20 + hash(t.seed + 3) * 14, hgt, 22 + hash(t.seed + 4) * 16);
+          dummy.updateMatrix(); far.setMatrixAt(i, dummy.matrix);
+        });
+        far.frustumCulled = false; scene.add(far);
+      } else {
+        for (let sAt = 700; sAt < state.raceLength; sAt += 1500) { // faróis na areia
+          const f = trackFrame(state, sAt, (ROAD_HALF + 20) / LANE_M);
+          const g = new THREE.Group();
+          const tower = new THREE.Mesh(cyl(1.7, 2.5, 17, 14),
+            new THREE.MeshStandardMaterial({ map: stripeTex('#f5f5f5', '#d32f2f', false), roughness: 0.8 }));
+          tower.position.y = 8.5; tower.castShadow = true; g.add(tower);
+          const lamp = new THREE.Mesh(new THREE.SphereGeometry(1.15, 14, 10),
+            new THREE.MeshStandardMaterial({ color: 0x222222, emissive: 0xffe9a8, emissiveIntensity: 2.6 }));
+          lamp.position.y = 18.1; g.add(lamp);
+          const cap = new THREE.Mesh(new THREE.ConeGeometry(2.0, 1.9, 14),
+            new THREE.MeshStandardMaterial({ color: 0x26304a, roughness: 0.7 }));
+          cap.position.y = 19.8; g.add(cap);
+          g.position.set(f.x, f.y, f.z);
+          scene.add(g);
+        }
+        // guarda-sóis na praia
+        const umbSpots = [];
+        for (let sAt = 90; sAt < state.raceLength; sAt += 95) {
+          const seed = Math.floor(sAt / 95) * 43;
+          if (hash(seed) < 0.75 * preset().detail) umbSpots.push({ s: sAt, seed });
+        }
+        if (umbSpots.length) {
+          const umb = new THREE.InstancedMesh(new THREE.ConeGeometry(1.9, 0.75, 10),
+            new THREE.MeshStandardMaterial({ roughness: 0.85 }), umbSpots.length);
+          umbSpots.forEach((t, i) => {
+            const off = ROAD_HALF + 11 + hash(t.seed + 1) * 9;
+            const f = trackFrame(state, clamp(t.s, 0, state.raceLength), off / LANE_M);
+            dummy.position.set(f.x, f.y + 2.1, f.z);
+            dummy.rotation.set(0.14, hash(t.seed) * 3, 0.1);
+            dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+            umb.setMatrixAt(i, dummy.matrix);
+            umb.setColorAt(i, new THREE.Color(awningCols[Math.floor(hash(t.seed + 2) * awningCols.length)]));
+          });
+          umb.frustumCulled = false; scene.add(umb);
+        }
+      }
+    }
+
     // setas de curva (chevrons luminosos fora da pista)
     chevrons = [];
     const chevTex = makeTex(128, 128, (g, w, h) => {
@@ -1013,6 +1147,7 @@
     smokePts = makePoints(420, 1.15, THREE.NormalBlending, 0.34);
   }
   function emit(pts, x, y, z, vx, vy, vz, life, r, g, b) {
+    if (preset().particle < 1 && hash(x * 3.1 + z * 1.7 + performance.now() * 0.001) > preset().particle) return;
     const u = pts.userData, i = u.head; u.head = (u.head + 1) % u.n;
     const pos = pts.geometry.attributes.position.array, col = pts.geometry.attributes.color.array;
     pos.set([x, y, z], i * 3); col.set([r, g, b], i * 3);
@@ -1087,7 +1222,7 @@
       qualTimer = 0;
       if (frameEma > 24 && quality > 0.45) { quality = Math.max(0.45, quality - 0.18); applySize(); }
       else if (frameEma < 15 && quality < 1) { quality = Math.min(1, quality + 0.12); applySize(); }
-      if (sunLight) sunLight.castShadow = quality > 0.5;
+      if (sunLight) sunLight.castShadow = preset().shadow > 0 && quality > 0.5;
     }
 
     // jogador
@@ -1448,8 +1583,8 @@
   function applySize() {
     if (!renderer || !canvasEl) return;
     const w = canvasEl.clientWidth || innerWidth, h = canvasEl.clientHeight || innerHeight;
-    const coarse = matchMedia('(pointer:coarse)').matches;
-    const dpr = Math.min(devicePixelRatio || 1, coarse ? 2 : 2) * quality;
+    // resolução escolhida (altura interna alvo) × qualidade adaptativa
+    const dpr = clamp(displayResH / Math.max(1, h), 0.12, 3.2) * quality;
     renderer.setPixelRatio(dpr);
     renderer.setSize(w, h, false);
     if (camera) { camera.aspect = w / h; camera.updateProjectionMatrix(); }
@@ -1476,13 +1611,24 @@
     return true;
   }
 
+  function setDisplay(opts) {
+    const o = opts || {};
+    let rebuild = false;
+    if (o.resH && o.resH !== displayResH) displayResH = o.resH;
+    if (o.preset && PRESETS[o.preset] && o.preset !== presetName) { presetName = o.preset; rebuild = true; }
+    if (renderer) {
+      renderer.shadowMap.enabled = preset().shadow > 0;
+      applySize();
+    }
+    if (rebuild) { builtMap = null; showScene = null; showKey = ''; showCar = null; } // cenário/sombras do novo preset
+  }
   window.Race3D = {
-    init,
+    init, setDisplay,
     render,
     renderShowroom,
     resize: applySize,
     get supported() { return supported; },
     LANE_M, ROAD_HALF, elevAt, CAR_SHAPES,
-    decorClearance: { building: 3.4, sign: 4.6, tree: 4.4, lamp: 2.35, trafficLight: 2.6, chevron: 3.1, grandstand: 11.5, billboard: 7.4, viaductPillar: 3.6 },
+    decorClearance: { building: 3.4, sign: 4.6, tree: 4.4, lamp: 2.35, trafficLight: 2.6, chevron: 3.1, grandstand: 11.5, billboard: 7.4, viaductPillar: 3.6, hedge: 3.57, bench: 2.77, awning: 4.3, farBuilding: 36, lighthouse: 17.5, umbrella: 9.1 },
   };
 })();

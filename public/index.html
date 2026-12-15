@@ -26,11 +26,57 @@
 </div>
 
 <header id="topbar">
-  <div class="tbPilot"><span class="tbAvatar">🏎️</span><span class="tbPilotTxt"><small>Piloto</small><b id="tbName">Piloto</b></span></div>
+  <div class="tbPilot"><span class="tbAvatar">🏎️</span><span class="tbPilotTxt"><small>Piloto · <span id="tbLevel">Nível 1</span></small><b id="tbName">Piloto</b></span><span class="tbXp" title="Progresso de nível"><span id="tbXpFill"></span></span></div>
   <div class="tbCredits"><small>Créditos</small><b>🪙 <span id="coins">0</span></b></div>
   <div class="tbCar"><img id="tbCarImg" alt=""><span class="tbCarTxt"><b id="tbCarName">Vetor Hatch</b><small id="tbCarSpec">235 km/h</small></span><span class="tbPP" id="tbPP">PP 000</span></div>
-  <div class="headRight"><span id="soundHint">🔊 Toque para ativar o som</span><button class="soundBtn" title="Som liga/desliga" aria-label="Som liga/desliga">🔊</button><div class="tbClock"><b id="tbClock">--:--</b><small>ASFALTO NEON</small></div></div>
+  <div class="headRight"><button id="settingsBtn" class="gearBtn" title="Configurações" aria-label="Configurações">⚙️</button><span id="soundHint">🔊 Toque para ativar o som</span><button class="soundBtn" title="Som liga/desliga" aria-label="Som liga/desliga">🔊</button><div class="tbClock"><b id="tbClock">--:--</b><small>ASFALTO NEON</small></div></div>
 </header>
+<div id="settingsOverlay" class="hidden" role="dialog" aria-label="Configurações">
+  <div class="settingsPanel">
+    <div class="settingsHead"><h2>⚙️ Configurações</h2><button id="settingsClose" aria-label="Fechar">✕</button></div>
+    <div class="settingsGrid">
+      <section class="setCard">
+        <h3>👤 Conta e progresso</h3>
+        <div class="levelBox"><div class="levelTop"><b id="setLevel">Nível 1</b><span id="setXpTxt">0 XP</span></div>
+        <div class="xpTrack"><div id="setXpFill"></div></div><small id="setXpNext"></small></div>
+        <label>Nome do piloto</label>
+        <div class="row"><input id="setName" maxlength="20" placeholder="Seu nome de piloto"><button id="setNameSave" class="primary">Salvar</button></div>
+        <label>Seu código de jogador</label>
+        <div class="row"><input id="setPlayerCode" readonly><button id="copyCodeBtn">Copiar</button></div>
+        <div class="loginRow">
+          <button id="loginGoogle" class="loginBtn google"><span>G</span> Entrar com Google</button>
+          <button id="loginFacebook" class="loginBtn facebook"><span>f</span> Entrar com Facebook</button>
+        </div>
+        <p id="loginMsg" class="hint" style="display:block">Seu progresso já fica salvo neste aparelho. O login Google/Facebook está preparado, mas ainda falta conectar as contas de desenvolvedor do Halano pra sincronizar entre aparelhos — sem isso, nenhum login é fingido.</p>
+        <label>Código de backup do progresso</label>
+        <textarea id="backupCode" rows="3" placeholder="Exporte pra guardar ou cole um código pra importar"></textarea>
+        <div class="row"><button id="exportBtn">Exportar progresso</button><button id="importBtn">Importar</button></div>
+        <p id="backupMsg" class="hint" style="display:block"></p>
+      </section>
+      <section class="setCard">
+        <h3>🖥️ Tela e gráficos</h3>
+        <label>HUD na corrida</label>
+        <div class="segRow" id="hudSeg">
+          <button data-hud="gt">Completo GT</button><button data-hud="minimal">Minimalista</button><button data-hud="none">Sem HUD</button>
+        </div>
+        <label>Resolução do jogo</label>
+        <div class="segRow wrap" id="resSeg"></div>
+        <div id="resConfirm" class="confirmBox hidden">
+          <p id="resConfirmTxt"></p>
+          <div class="row"><button id="resConfirmYes" class="primary">Confirmar e aplicar</button><button id="resConfirmNo">Cancelar</button></div>
+        </div>
+        <label>Qualidade gráfica</label>
+        <div class="segRow" id="presetSeg">
+          <button data-preset="basico">Básico</button><button data-preset="medio">Médio</button><button data-preset="alto">Alto</button><button data-preset="ultra">Ultra</button>
+        </div>
+        <p class="hint" style="display:block">Resolução e qualidade valem na hora e ficam salvas. Full HD+ é o máximo; se travar, baixe um nível.</p>
+        <label>Som</label>
+        <div class="segRow"><button id="setSoundBtn">🔊 Som ligado</button></div>
+      </section>
+    </div>
+  </div>
+</div>
+
 
 <main>
   <section id="panel">
@@ -84,6 +130,19 @@
         <div class="row"><input id="groupCode" maxlength="5" placeholder="CÓDIGO DO GRUPO" style="text-transform:uppercase"><button id="joinGroupBtn">Entrar no grupo</button></div>
         <p id="friendsStatus" class="hint" style="display:block">Você ainda não está em um grupo.</p>
       </div>
+<div class="card" id="codeFriendsCard">
+        <h2>🪪 Amigos pelo código</h2>
+        <p class="hint" style="display:block">Seu código de jogador: <b id="myPlayerCode">AN-······</b> <button id="copyCodeBtn2" class="miniBtn">Copiar</button></p>
+        <div class="row"><input id="friendCodeInput" maxlength="9" placeholder="CÓDIGO DO AMIGO (AN-XXXXXX)" style="text-transform:uppercase"><button id="addFriendBtn" class="primary">Adicionar</button></div>
+        <p id="friendMsg" class="hint" style="display:block"></p>
+        <div id="friendRequests"></div>
+        <ul id="friendsList"></ul>
+        <div id="friendDm" class="hidden">
+          <h3 id="friendDmTitle">Conversa</h3>
+          <div id="friendDmLog"></div>
+          <div class="row"><input id="friendDmInput" maxlength="300" placeholder="Mensagem privada…"><button id="friendDmSend" class="primary">Enviar</button></div>
+        </div>
+      </div>
 <div class="card hidden" id="chatCard">
       <h2>💬 Conversar</h2>
       <p class="hint" style="display:block">Escolha <b>Grupo da sala</b> pra falar com todo mundo, ou um piloto pra conversa individual (DM).</p>
@@ -101,10 +160,13 @@
 <div class="card" id="garageCard">
       <h2>🚗 Garagem</h2>
       <div id="cars"></div>
-      <label>Cor do carro</label>
-      <div id="colors"></div>
-      <label>Personalização</label>
-      <div id="customRow"></div>
+      <div id="selectedCarPanel">
+        <div class="selCarHead"><img id="selCarImg" alt=""><div><b id="selCarName">Seu carro</b><small id="selCarSpec"></small></div></div>
+        <label>Cor do carro</label>
+        <div id="colors"></div>
+        <label>Personalização — aerofólio e rodas logo abaixo do carro</label>
+        <div id="customRow"></div>
+      </div>
       <p class="hint">Moedas são ganhas por posição em cada corrida: 1º = 800, 2º = 600, 3º = 450, 4º = 350, 5º = 250, 6º = 180, 7º = 120, 8º = 80.</p>
     </div>
     </div>
@@ -132,8 +194,8 @@
         <h2>ASFALTO <span>NEON</span></h2>
         <p class="creditsBy">Criado por <b>Halano</b></p>
         <p>Desenvolvido em parceria com <b>Muse</b>, assistente pessoal do Halano — código, arte e sons gerados por programação, sem copiar nenhum jogo comercial.</p>
-        <p>Dois modos: offline contra 7 bots ou multiplayer online com salas por código e chat. Garagem com 13 carros personalizáveis, 3 circuitos em 3D de verdade escolhidos num mapa-múndi, showroom com o carro girando, câmera de cockpit, pista larga de 5 faixas, obstáculos, nitro na pista, batidas com física de impacto, som de motor por marcha e moedas por posição.</p>
-        <p class="creditsVer">Versão 6.0 · Obrigado por jogar! 🏁</p>
+        <p>Dois modos: offline contra 7 bots ou multiplayer online com salas por código e chat. Garagem com 13 carros distintos e personalizáveis, níveis por XP, configurações de resolução/gráficos/HUD, amigos por código de jogador, 3 circuitos em 3D de verdade escolhidos num mapa-múndi, showroom com o carro girando, câmera de cockpit, pista larga de 5 faixas, obstáculos, nitro na pista, batidas com física de impacto, som de motor por marcha e moedas por posição.</p>
+        <p class="creditsVer">Versão 7.0 · Obrigado por jogar! 🏁</p>
         <p class="hint" style="display:block"><a href="/privacidade.html" target="_blank" rel="noopener" style="color:#57d7ff">Política de Privacidade</a></p>
       </div>
     </div>

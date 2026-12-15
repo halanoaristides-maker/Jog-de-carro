@@ -377,3 +377,58 @@ body.showroom3d #game3d{display:block!important}
 .mapPin{padding:14px 18px 2px;margin:-14px -18px 0} /* área de toque maior sem mover o pino */
 #results .resPanel{border-top:3px solid #ffd54a}
 #results h2{text-transform:uppercase}
+
+/* ===== v7.0 configurações, nível/XP, amigos por código, HUD ===== */
+.gearBtn{width:38px;height:34px;font-size:18px;background:rgba(255,255,255,.07);border:1px solid var(--gt-line,#334);border-radius:9px;color:#fff;cursor:pointer;flex:none}
+.tbXp{display:block;width:74px;height:5px;background:rgba(255,255,255,.16);border-radius:3px;overflow:hidden}
+#tbXpFill{display:block;height:100%;width:0;background:linear-gradient(90deg,#00e5ff,#ffd54a);transition:width .4s}
+#settingsOverlay{position:fixed;inset:0;z-index:120;background:rgba(3,6,14,.72);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:14px}
+.settingsPanel{width:min(920px,96vw);max-height:94dvh;overflow-y:auto;background:linear-gradient(180deg,rgba(10,16,30,.97),rgba(6,10,20,.97));border:1px solid var(--gt-line,#334);border-radius:18px;padding:16px 18px;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+.settingsHead{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.settingsHead h2{font-weight:300;letter-spacing:2px;font-size:22px}
+#settingsClose{width:38px;height:34px;border-radius:9px}
+.settingsGrid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:760px){.settingsGrid{grid-template-columns:1fr}}
+.setCard{background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.10);border-radius:14px;padding:13px 14px}
+.setCard h3{font-size:15px;letter-spacing:1px;margin-bottom:8px}
+.setCard label{margin-top:11px}
+.setCard textarea{width:100%;background:#0d0d22;border:1px solid #33336b;color:#fff;border-radius:8px;padding:8px;font-size:12px;resize:vertical}
+.levelBox{background:rgba(0,229,255,.07);border:1px solid rgba(0,229,255,.25);border-radius:11px;padding:9px 11px}
+.levelTop{display:flex;justify-content:space-between;font-size:14px}
+.xpTrack{height:9px;background:rgba(255,255,255,.14);border-radius:5px;overflow:hidden;margin:6px 0 4px}
+#setXpFill{height:100%;width:0;background:linear-gradient(90deg,#00e5ff,#76ff03,#ffd54a);transition:width .5s}
+.loginRow{display:flex;gap:9px;margin-top:12px}
+.loginBtn{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;padding:10px;border-radius:10px;font-weight:700;background:#fff;color:#222;border:none}
+.loginBtn span{display:inline-flex;width:22px;height:22px;border-radius:50%;align-items:center;justify-content:center;font-weight:900}
+.loginBtn.google span{background:conic-gradient(#ea4335 0 25%,#fbbc05 0 50%,#34a853 0 75%,#4285f4 0);color:#fff}
+.loginBtn.facebook{background:#1877f2;color:#fff}
+.loginBtn.facebook span{background:#fff;color:#1877f2;font-size:17px}
+.segRow{display:flex;gap:6px;flex-wrap:wrap}
+.segRow button{flex:1;padding:8px 6px;border-radius:9px;font-size:13px;white-space:nowrap}
+.segRow button.sel{background:linear-gradient(90deg,#ff2e88,#ff7a00);border-color:transparent;font-weight:800}
+.confirmBox{margin-top:9px;background:rgba(255,213,74,.10);border:1px solid rgba(255,213,74,.45);border-radius:11px;padding:10px}
+.miniBtn{padding:3px 9px;font-size:12px;border-radius:7px}
+#friendsList{list-style:none;margin-top:8px}
+#friendsList li{display:flex;align-items:center;gap:8px;padding:7px 9px;background:#1b1b3d;border-radius:9px;margin-bottom:6px;font-size:13.5px}
+#friendsList .dot{width:10px;height:10px;border-radius:50%;background:#666;flex:none}
+#friendsList .dot.on{background:#2aff5a;box-shadow:0 0 8px #2aff5a}
+#friendsList .fInfo{flex:1;min-width:0}#friendsList small{display:block;color:#99a;font-size:11px}
+#friendsList button{padding:5px 9px;font-size:12.5px;border-radius:8px}
+.friendReq{display:flex;align-items:center;gap:8px;background:rgba(255,213,74,.12);border:1px solid rgba(255,213,74,.4);border-radius:9px;padding:7px 9px;margin-top:7px;font-size:13px}
+#friendDmLog{max-height:130px;overflow-y:auto;background:#0d0d22;border-radius:8px;padding:7px 8px;font-size:13px;margin-top:6px}
+#friendDmLog div{margin-bottom:4px}#friendDmLog .mine{color:#8be9ff}
+#selectedCarPanel{margin-top:10px;background:rgba(0,229,255,.05);border:1px solid rgba(0,229,255,.22);border-radius:13px;padding:10px 12px}
+.selCarHead{display:flex;align-items:center;gap:12px}
+#selCarImg{width:118px;height:72px;object-fit:contain}
+.selCarHead b{font-size:17px;display:block}.selCarHead small{color:#aab;font-size:12px}
+.custGrp{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:7px}
+.custGrp>span{font-size:11px;letter-spacing:1.6px;text-transform:uppercase;color:#9fb4c8;width:86px}
+.custBtn{padding:7px 12px;border-radius:9px}
+.custBtn.sel{background:linear-gradient(90deg,#ff2e88,#ff7a00);border-color:transparent;font-weight:800}
+body[data-hud="minimal"] #ranking,body[data-hud="minimal"] #minimap,body[data-hud="minimal"] #hudTime,body[data-hud="minimal"] #hudLap{display:none}
+body[data-hud="none"] #hudLeft,body[data-hud="none"] #hudRight,body[data-hud="none"] #speedo{display:none}
+#results{opacity:0;transition:opacity .45s ease}
+#results:not(.hidden){opacity:1}
+.resXp{color:#8be9ff;font-size:14px;margin-top:6px}
+.resLevelUp{color:#ffd54a;font-weight:800;margin-top:4px}
+#inviteToast{position:fixed;top:calc(10px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:130;background:rgba(8,14,28,.95);border:1px solid #ffd54a;border-radius:14px;padding:12px 16px;display:flex;gap:10px;align-items:center;box-shadow:0 18px 50px rgba(0,0,0,.55);font-size:14px}
