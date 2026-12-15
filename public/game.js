@@ -1,18 +1,23 @@
-// Asfalto Neon Multiplayer — cliente (v5.0: menu showroom, mapa-múndi de circuitos,
+// Asfalto Neon Multiplayer — cliente (v6.0: menu showroom, mapa-múndi de circuitos,
 // HUD estilo GT, câmera de cockpit, áudio de motor por marcha; corrida 3D WebGL via race3d.js,
 // com fallback canvas pseudo-3D se o WebGL/CDN falhar; sem build)
 // Visual original desenhado por código: cidade ensolarada, costa, noite neon, HUD arcade.
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const CARS = [
-  { id: 'vetor',   name: 'Vetor Hatch',    price: 0,     top: 235, accel: 62 },
-  { id: 'impulso', name: 'Impulso Sedan',  price: 900,   top: 252, accel: 68 },
-  { id: 'falcao',  name: 'Falcão GT',      price: 2200,  top: 272, accel: 74 },
-  { id: 'tempest', name: 'Tempestade R',   price: 4500,  top: 292, accel: 80 },
-  { id: 'cometa',  name: 'Cometa S',       price: 6200,  top: 303, accel: 84 },
-  { id: 'vortex',  name: 'Vórtex V10',     price: 8000,  top: 312, accel: 87 },
-  { id: 'aurora',  name: 'Aurora Hyper GT',price: 14000, top: 335, accel: 95 },
-  { id: 'eclipse', name: 'Eclipse Neon X', price: 19500, top: 348, accel: 101 },
+  { id: 'vetor',   name: 'Vetor Hatch',     price: 0,     top: 235, accel: 62,  power: 150, weight: 1180, grip: 0.92, brake: 0.95, kind: 'Hatch urbano' },
+  { id: 'pico',    name: 'Pico City',       price: 800,   top: 242, accel: 66,  power: 165, weight: 1090, grip: 0.94, brake: 0.98, kind: 'Hatch leve · custo-benefício' },
+  { id: 'impulso', name: 'Impulso Sedan',   price: 900,   top: 252, accel: 68,  power: 205, weight: 1420, grip: 0.95, brake: 1.00, kind: 'Sedã esportivo' },
+  { id: 'falcao',  name: 'Falcão GT',       price: 2200,  top: 272, accel: 74,  power: 285, weight: 1380, grip: 1.00, brake: 1.05, kind: 'Cupê GT' },
+  { id: 'tempest', name: 'Tempestade R',    price: 4500,  top: 292, accel: 80,  power: 360, weight: 1410, grip: 1.04, brake: 1.10, kind: 'Cupê R' },
+  { id: 'cometa',  name: 'Cometa S',        price: 6200,  top: 303, accel: 84,  power: 410, weight: 1395, grip: 1.07, brake: 1.13, kind: 'Esportivo S' },
+  { id: 'vortex',  name: 'Vórtex V10',      price: 8000,  top: 312, accel: 87,  power: 470, weight: 1460, grip: 1.09, brake: 1.15, kind: 'V10 aspirado' },
+  { id: 'onda',    name: 'Onda Elétrica',   price: 9800,  top: 318, accel: 92,  power: 530, weight: 1980, grip: 1.10, brake: 1.12, kind: 'Sedã elétrico · LED total' },
+  { id: 'duna',    name: 'Duna Coupé',      price: 12500, top: 306, accel: 86,  power: 440, weight: 2050, grip: 1.05, brake: 1.08, kind: 'SUV coupé' },
+  { id: 'aurora',  name: 'Aurora Hyper GT', price: 14000, top: 335, accel: 95,  power: 650, weight: 1430, grip: 1.14, brake: 1.22, kind: 'Hyper GT' },
+  { id: 'eclipse', name: 'Eclipse Neon X',  price: 19500, top: 348, accel: 101, power: 760, weight: 1405, grip: 1.17, brake: 1.26, kind: 'Hyper neon' },
+  { id: 'rubi',    name: 'Rubi V8',         price: 26000, top: 344, accel: 99,  power: 620, weight: 1470, grip: 1.16, brake: 1.28, kind: 'V8 italiano (original)' },
+  { id: 'zenite',  name: 'Zênite Absoluto', price: 60000, top: 372, accel: 112, power: 980, weight: 1390, grip: 1.24, brake: 1.38, kind: 'Hipercarro de coleção' },
 ];
 const COLORS = ['#ff2e88','#00e5ff','#ffd54a','#7c4dff','#00e676','#ff5722','#ffffff','#111111','#2979ff','#e040fb','#76ff03'];
 const PRIZES = [800, 600, 450, 350, 250, 180, 120, 80];
@@ -24,7 +29,7 @@ const MAPS = [
   { id: 'neon', name: 'Noite Neon', icon: '🌃💜', circuit: 'Circuito Distrito Neon', place: 'Baía Leste · Ásia fictícia', pin: [79.5, 38],
     desc: 'Cidade à noite: lua, estrelas, letreiros acesos e asfalto brilhando em ciano e rosa.' },
 ];
-const perfIndex = c => Math.round(180 + c.top * 1.15 + c.accel * 2.4); // índice PP fictício do menu
+const perfIndex = c => Math.round(120 + c.top * 1.05 + c.accel * 2.1 + c.power / Math.max(900, c.weight) * 260 + (c.grip - 0.9) * 180); // PP fictício
 
 // ---------- estado salvo ----------
 const save = JSON.parse(localStorage.getItem('asfaltoNeon') || '{}');
@@ -37,6 +42,10 @@ save.sound = save.sound !== false; // som ligado por padrão, preferência salva
 save.map = MAPS.some(m => m.id === save.map) ? save.map : 'cidade';
 save.difficulty = ['facil','normal','dificil'].includes(save.difficulty) ? save.difficulty : 'normal';
 save.camera = ['chase','cockpit','hood'].includes(save.camera) ? save.camera : 'chase';
+save.custom = save.custom || {};
+save.custom.stripe = [0,1,2].includes(save.custom.stripe) ? save.custom.stripe : 1;
+save.custom.wing = [0,1,2].includes(save.custom.wing) ? save.custom.wing : 1;
+save.custom.wheels = [0,1,2].includes(save.custom.wheels) ? save.custom.wheels : 0;
 let currentMap = save.map; // mapa da partida (o do dono da sala vale pra todos)
 let spritesReady = false; // vira true quando os sprites de carro são definidos
 function persist() {
@@ -69,7 +78,7 @@ function renderGarage() {
     const owned = save.owned.includes(c.id);
     return `<div class="car ${save.car === c.id ? 'sel' : ''}" data-car="${c.id}">
       <img class="carIcon" data-icon-car="${c.id}" alt="">
-      <div class="carInfo"><b>${c.name}</b><small>Top ${c.top} km/h · acel. ${c.accel}</small>
+      <div class="carInfo"><b>${c.name}</b><small>${c.kind} · PP ${perfIndex(c)}</small><small>${c.power} cv · ${c.weight.toLocaleString('pt-BR')} kg · Top ${c.top} km/h · acel. ${c.accel}</small>
       <span class="price">${owned ? (save.car === c.id ? '✅ Em uso' : 'Usar') : '🪙 ' + c.price.toLocaleString('pt-BR')}</span></div></div>`;
   }).join('');
   document.querySelectorAll('.car').forEach(el => el.onclick = () => {
@@ -81,6 +90,12 @@ function renderGarage() {
     save.car = car.id; persist(); renderGarage(); sendCar(); sfxClick();
   });
   $('colors').innerHTML = COLORS.map(c => `<div class="colorDot ${save.color === c ? 'sel' : ''}" data-color="${c}" style="background:${c}"></div>`).join('');
+  const cr = $('customRow');
+  if (cr) {
+    const grp = (label, key, opts) => `<div class="custGrp"><span>${label}</span>${opts.map((o, i) => `<button class="custBtn ${save.custom[key] === i ? 'sel' : ''}" data-cust="${key}" data-val="${i}">${o}</button>`).join('')}</div>`;
+    cr.innerHTML = grp('Faixa', 'stripe', ['Sem', 'Simples', 'Dupla']) + grp('Aerofólio', 'wing', ['Baixo', 'Normal', 'Alto']) + grp('Rodas', 'wheels', ['Cromo', 'Preta', 'Colorida']);
+    cr.querySelectorAll('.custBtn').forEach(b => b.onclick = () => { save.custom[b.dataset.cust] = +b.dataset.val; persist(); renderGarage(); sfxClick(); });
+  }
   fillCarIcons();
   document.querySelectorAll('.colorDot').forEach(el => el.onclick = () => { save.color = el.dataset.color; persist(); renderGarage(); sendCar(); sfxClick(); });
 }
@@ -166,7 +181,7 @@ function renderMaps() {
       <button class="mapPin" data-map="${m.id}" style="left:${m.pin[0]}%;top:${m.pin[1]}%" aria-label="${esc(m.circuit)}">
         <span class="pinName">${esc(m.circuit.replace('Circuito ', ''))}</span><span class="pinDot"></span>
       </button>`).join('');
-    wm.querySelectorAll('.mapPin').forEach(el => el.onclick = () => selectMap(el.dataset.map));
+    wm.querySelectorAll('.mapPin').forEach(el => { el.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); selectMap(el.dataset.map); }; el.addEventListener('pointerup', ev => { ev.stopPropagation(); }); });
   }
   if (wm) wm.querySelectorAll('.mapPin').forEach(el => el.classList.toggle('sel', el.dataset.map === currentMap));
   const m = MAPS.find(x => x.id === currentMap) || MAPS[0];
@@ -188,7 +203,12 @@ function renderMaps() {
         <div><b>8</b><small>Pilotos</small></div>
       </div>
       <p>${esc(m.desc)}</p>
-      <button id="mapRaceBtn" ${canRace ? '' : 'disabled'}>${roomCode ? '🏁 CORRER NESTE CIRCUITO' : '🏁 CORRER OFFLINE AQUI'}</button>`;
+      <div class="ccNav"><button id="mapPrev" aria-label="Circuito anterior">‹</button><span>${MAPS.indexOf(m) + 1} / ${MAPS.length}</span><button id="mapNext" aria-label="Próximo circuito">›</button></div>
+      <button id="mapRaceBtn" ${canRace ? '' : 'disabled'}>${roomCode ? (isHost ? '🏁 INICIAR NESTE CIRCUITO' : 'Aguardando o dono iniciar…') : '🏁 CORRER OFFLINE AQUI'}</button>`;
+    const stepMap = d => { const i = MAPS.findIndex(x => x.id === currentMap); selectMap(MAPS[(i + d + MAPS.length) % MAPS.length].id); };
+    const pv = $('mapPrev'), nx = $('mapNext');
+    if (pv) pv.onclick = () => stepMap(-1);
+    if (nx) nx.onclick = () => stepMap(1);
     const btn = $('mapRaceBtn');
     if (btn) btn.onclick = () => {
       sfxClick();
@@ -203,7 +223,8 @@ function renderMaps() {
   if (spritesReady) fillCarIcons();
 }
 function selectMap(id) {
-  if (roomCode && !isHost) return alert('Só o dono da sala pode trocar o circuito da partida.');
+  if (!MAPS.some(m => m.id === id)) return;
+  if (roomCode && !isHost) { $('mapHint').textContent = '🔒 Só o dono da sala troca o circuito — você está vendo o circuito atual da partida.'; return; }
   save.map = id; currentMap = id; persist(); renderMaps(); sfxClick();
   if (roomCode && isHost) send({ type: 'set_map', map: id });
 }
@@ -406,7 +427,7 @@ let racing = false, countdownOn = false, brakingNow = false, soloMode = false, o
 let bots = [], obstacles = [], nitroPickups = [], jumpT = 0, crashCooldownUntil = 0;
 let sparkBurst3d = null; // impacto recente pro renderizador 3D soltar faíscas no ponto certo
 const LANE_MAX = 2.2;    // pista larga (v4.0): 5 faixas, lane vai de -2.2 a 2.2
-const me = { progress: 0, speed: 0, lane: 0, nitro: 50, tilt: 0, steerVel: 0, latVel: 0, yaw: 0, yawVel: 0 };
+const me = { progress: 0, speed: 0, lane: 0, nitro: 50, tilt: 0, steerVel: 0, latVel: 0, yaw: 0, yawVel: 0, gear: 1, rpm: 0.24, pitch: 0, roll: 0, jumpH: 0, jumpVy: 0, slip: 0, throttle: 0 };
 let traffic = [], lastT = 0, sendTimer = 0, finishedSent = false;
 let raceStartAt = 0, raceElapsed = 0, shake = 0, fovKick = 0;
 let countdownStartAt = 0, countdownTotal = 3, lastPlace = 1, lastPopupAt = 0, lastFireworkAt = 0, coolShown = false, wasDrifting = false;
@@ -972,13 +993,20 @@ function audioInit() {
   if (AudioSys.els.menu) return;
   AudioSys.els.menu = makeAudio('audio/menu.mp3', { loop: true, volume: 0.55 });
   AudioSys.els.engine = makeAudio('audio/engine.mp3', { loop: true, volume: 0 });
+  // v6: motor em loops de arquivo por faixa de RPM (toca como mídia no iPhone,
+  // sem depender do WebAudio que a chavinha de silencioso abafa)
+  AudioSys.els.engIdle = makeAudio('audio/engine-idle.mp3', { loop: true, volume: 0 });
+  AudioSys.els.engLow = makeAudio('audio/engine-low.mp3', { loop: true, volume: 0 });
+  AudioSys.els.engMid = makeAudio('audio/engine-mid.mp3', { loop: true, volume: 0 });
+  AudioSys.els.engHigh = makeAudio('audio/engine-high.mp3', { loop: true, volume: 0 });
+  AudioSys.els.wind = makeAudio('audio/wind.mp3', { loop: true, volume: 0 });
   AudioSys.els.drift = makeAudio('audio/drift.mp3', { loop: true, volume: 0 });
   AudioSys.els.brake = makeAudio('audio/brake.mp3', { loop: true, volume: 0 });
   // SEM loop de drift: um único loop (o motor) durante a corrida. O chiado de
   // pneu virou efeito curto com cooldown grande (pool de 1 elemento, abaixo).
   // pool de elementos por efeito: permite sons sobrepostos sem cortar o anterior
   // sem nitro/whoosh/drift: na corrida só motor + batida
-  for (const name of ['click', 'coin', 'beep', 'beep-final', 'crash', 'crash-soft', 'crash-hard', 'brake', 'drift', 'nitro', 'shift', 'fanfare']) {
+  for (const name of ['click', 'coin', 'beep', 'beep-final', 'crash', 'crash-soft', 'crash-hard', 'brake', 'drift', 'nitro', 'shift', 'downshift', 'fanfare']) {
     AudioSys.pools[name] = [makeAudio(`audio/${name}.mp3`, { volume: 0.9 })]; // 1 elemento por efeito: mínimo de decodificadores
     AudioSys.pools[name].idx = 0;
   }
@@ -1025,11 +1053,11 @@ function unlockAudio() {
   if (AudioSys.unlocked) {
     // já liberado: garante que o que deveria estar tocando, está
     if (AudioSys.mode === 'menu' && AudioSys.els.menu.paused && !document.hidden) tryPlay(AudioSys.els.menu);
-    if (AudioSys.wantEngine && (racing || countdownOn) && AudioSys.els.engine.paused) engineStart();
+    if (AudioSys.wantEngine && (racing || countdownOn) && AudioSys.els.engLow && AudioSys.els.engLow.paused) engineStart();
     return;
   }
   // primeiro play dentro do gesto: música do menu (ou motor, se já estiver em corrida)
-  tryPlay(AudioSys.mode === 'race' && AudioSys.wantEngine ? AudioSys.els.engine : AudioSys.els.menu);
+  tryPlay(AudioSys.mode === 'race' && AudioSys.wantEngine ? AudioSys.els.engLow : AudioSys.els.menu);
   refreshSoundHint();
 }
 function playSfx(name, volume = 0.9) {
@@ -1144,58 +1172,69 @@ const ENGINE_RATES = [0.8, 1.0, 1.22, 1.45]; // fallback em arquivo: degraus sua
 function engineStart() {
   AudioSys.wantEngine = true;
   audioInit(); synthResume();
-  if (!save.sound || !AudioSys.unlocked) return; // entra assim que o som liberar
-  if (Synth.ok) {
-    const t = Synth.ctx.currentTime;
-    Synth.gain.gain.cancelScheduledValues(t);
-    Synth.gain.gain.setTargetAtTime(0.16, t, 0.12);
-    if (!AudioSys.els.engine.paused) AudioSys.els.engine.pause(); // synth assume; arquivo é só fallback
-  } else {
-    const eng = AudioSys.els.engine;
-    eng.volume = 0.6;
-    AudioSys.engineStep = 0; eng.playbackRate = ENGINE_RATES[0];
-    if (eng.paused) tryPlay(eng);
+  if (!save.sound || !AudioSys.unlocked) return;
+  // loops de arquivo assumem (mídia); síntese fica como camada baixa se rodar
+  for (const k of ['engIdle', 'engLow', 'engMid', 'engHigh', 'wind']) {
+    const el = AudioSys.els[k];
+    if (el && el.paused) tryPlay(el);
+  }
+  if (Synth.ok && Synth.ctx && Synth.ctx.state === 'running') {
+    Synth.gain.gain.setTargetAtTime(0.035, Synth.ctx.currentTime, 0.15); // camada de presença, bem baixa
   }
 }
 // Chamado ~10x/s pela corrida (throttle interno): RPM/marcha contínuos.
 function engineUpdate(speed, opts) {
   if (!save.sound || !AudioSys.unlocked) return;
   const now = performance.now();
-  if (now - AudioSys.lastAudioAt < 90) return;
+  if (now - AudioSys.lastAudioAt < 80) return;
   AudioSys.lastAudioAt = now;
   const car = CARS.find(c => c.id === save.car) || CARS[0];
-  const { gear, rpm } = gearInfo(speed, car.top);
+  const o = opts || {};
+  const gi = (me && me.gear) ? { gear: me.gear, rpm: me.rpm || 0.3 } : gearInfo(speed, car.top);
+  const gear = gi.gear, rpm = clamp(gi.rpm, 0.18, 1.05);
   if (gear !== Synth.lastGear) {
-    if (racing && speed > 40) sfxShift();
+    if (racing && speed > 40) { if (gear < Synth.lastGear) playSfx('downshift', 0.55); else sfxShift(); }
     Synth.lastGear = gear;
   }
-  const o = opts || {};
-  if (Synth.ok && Synth.ctx) {
-    if (Synth.ctx.state === 'suspended') Synth.ctx.resume().catch(() => {});
-    const t = Synth.ctx.currentTime;
-    const base = 42 + rpm * 168 + (o.nitro ? 14 : 0); // Hz fundamentais do motor
-    Synth.osc1.frequency.setTargetAtTime(base, t, 0.045);
-    Synth.osc2.frequency.setTargetAtTime(base * 2.02, t, 0.045);
-    Synth.sub.frequency.setTargetAtTime(base * 0.5, t, 0.045);
-    Synth.filter.frequency.setTargetAtTime(520 + rpm * 2600 + (o.nitro ? 700 : 0), t, 0.06);
-    const load = countdownOn ? 0.55 + 0.3 * Math.sin(now / 130) : clamp(0.45 + speed / car.top * 0.75, 0.45, 1.25);
-    Synth.gain.gain.setTargetAtTime(AudioSys.wantEngine ? 0.13 * load : 0, t, 0.08);
-    Synth.noiseGain.gain.setTargetAtTime(AudioSys.wantEngine ? 0.012 + rpm * 0.05 + (o.nitro ? 0.05 : 0) : 0, t, 0.09);
-    Synth.driftGain.gain.setTargetAtTime(o.drifting ? 0.14 : 0, t, 0.07);
-    Synth.brakeGain.gain.setTargetAtTime(o.braking && speed > 70 && !o.drifting ? 0.045 : 0, t, 0.09);
-    return;
+  const load = countdownOn ? 0.65 + 0.35 * Math.abs(Math.sin(now / 150))
+    : clamp(0.42 + (o.throttle || 0) * 0.55 + speed / Math.max(1, car.top) * 0.35 + (o.nitro ? 0.22 : 0), 0.35, 1.25);
+  // crossfade entre loops idle/low/mid/high conforme RPM (volumes só quando mudam)
+  const layers = [['engIdle', 0.30], ['engLow', 0.52], ['engMid', 0.74], ['engHigh', 0.97]];
+  const master = AudioSys.wantEngine ? 0.62 * load : 0;
+  for (const [k, center] of layers) {
+    const el = AudioSys.els[k]; if (!el) continue;
+    const w = Math.max(0, 1 - Math.abs(rpm - center) / 0.30);
+    const vol = master * w * w;
+    if (Math.abs(el.volume - vol) > 0.025) el.volume = clamp(vol, 0, 1);
+    const rate = clamp(0.82 + (rpm - center) * 0.85, 0.72, 1.32);
+    if (Math.abs(el.playbackRate - rate) > 0.03) el.playbackRate = rate;
+    if (vol > 0.01 && el.paused) tryPlay(el);
   }
-  // fallback: arquivo com degraus suaves por marcha
-  if (!AudioSys.els.engine) return;
-  const step = clamp(gear - 1, 0, ENGINE_RATES.length - 1);
-  if (step !== AudioSys.engineStep) {
-    AudioSys.engineStep = step;
-    AudioSys.els.engine.playbackRate = ENGINE_RATES[step];
+  const wind = AudioSys.els.wind;
+  if (wind) {
+    const wv = AudioSys.wantEngine ? clamp((speed - 90) / 260, 0, 1) * 0.30 : 0;
+    if (Math.abs(wind.volume - wv) > 0.025) wind.volume = wv;
+    const wr = clamp(0.75 + speed / 420, 0.75, 1.6);
+    if (Math.abs(wind.playbackRate - wr) > 0.04) wind.playbackRate = wr;
+    if (wv > 0.01 && wind.paused) tryPlay(wind);
   }
-  // drift/freio em arquivo (loops pré-carregados, volume só quando muda)
+  // drift/freio em arquivo (loops pré-carregados)
   const setLoopVol = (el, v) => { if (el && Math.abs(el.volume - v) > 0.04) { el.volume = v; if (v > 0 && el.paused) tryPlay(el); if (v === 0 && !el.paused) el.pause(); } };
   setLoopVol(AudioSys.els.drift, o.drifting ? 0.5 : 0);
   setLoopVol(AudioSys.els.brake, o.braking && speed > 70 && !o.drifting ? 0.32 : 0);
+  // camada sintetizada opcional (só se o contexto estiver realmente rodando)
+  if (Synth.ok && Synth.ctx && Synth.ctx.state === 'running') {
+    const t = Synth.ctx.currentTime;
+    const base = 40 + rpm * 175 + (o.nitro ? 12 : 0);
+    Synth.osc1.frequency.setTargetAtTime(base, t, 0.04);
+    Synth.osc2.frequency.setTargetAtTime(base * 2.02, t, 0.04);
+    Synth.sub.frequency.setTargetAtTime(base * 0.5, t, 0.04);
+    Synth.filter.frequency.setTargetAtTime(480 + rpm * 2800 + (o.nitro ? 700 : 0), t, 0.06);
+    Synth.gain.gain.setTargetAtTime(AudioSys.wantEngine ? 0.030 * load : 0, t, 0.08);
+    Synth.noiseGain.gain.setTargetAtTime(AudioSys.wantEngine ? 0.006 + rpm * 0.022 : 0, t, 0.09);
+    Synth.driftGain.gain.setTargetAtTime(o.drifting ? 0.05 : 0, t, 0.07);
+    Synth.brakeGain.gain.setTargetAtTime(o.braking && speed > 70 && !o.drifting ? 0.018 : 0, t, 0.09);
+  }
 }
 function engineStop() {
   AudioSys.wantEngine = false;
@@ -1208,7 +1247,7 @@ function engineStop() {
     Synth.driftGain.gain.setTargetAtTime(0, t, 0.05);
     Synth.brakeGain.gain.setTargetAtTime(0, t, 0.05);
   }
-  for (const k of ['engine', 'drift', 'brake']) {
+  for (const k of ['engine', 'engIdle', 'engLow', 'engMid', 'engHigh', 'wind', 'drift', 'brake']) {
     const el = AudioSys.els[k];
     if (el && !el.paused) el.pause();
   }
@@ -1225,18 +1264,9 @@ document.querySelectorAll('.soundBtn').forEach(b => b.addEventListener('click', 
   else { clearInterval(musicFade); musicFade = null; AudioSys.els.menu.pause(); engineStop(); if (AudioSys.mode === 'race') AudioSys.wantEngine = true; }
 }));
 refreshSoundBtns(); refreshSoundHint();
-let fullscreenTried = false;
 function onUserGesture() {
-  unlockAudio(); // em TODO gesto até o primeiro play() resolver
-  if (fullscreenTried) return; fullscreenTried = true;
-  // celular/tablet: já entra em tela cheia + trava horizontal desde o menu
-  if (matchMedia('(pointer:coarse)').matches) {
-    const el = document.documentElement;
-    const p = !document.fullscreenElement && el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }).catch(() => el.requestFullscreen && el.requestFullscreen()) : Promise.resolve();
-    Promise.resolve(p).then(() => {
-      if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
-    }).catch(() => {});
-  }
+  unlockAudio();
+  if (matchMedia('(pointer:coarse)').matches && innerHeight > innerWidth) tryLandscape();
 }
 for (const ev of ['touchend', 'pointerup', 'click', 'keydown']) addEventListener(ev, onUserGesture, { passive: true });
 document.addEventListener('visibilitychange', () => {
@@ -1246,7 +1276,19 @@ document.addEventListener('visibilitychange', () => {
 });
 addEventListener('pageshow', () => { if (save.sound && AudioSys.unlocked && AudioSys.mode === 'menu' && !document.hidden) tryPlay(AudioSys.els.menu); });
 document.addEventListener('click', e => { if (e.target.closest('button') && !e.target.closest('.soundBtn')) sfxClick(); });
-$('portraitOk').onclick = () => document.body.classList.add('portrait-ok');
+const _po = $('portraitOk'); if (_po) _po.onclick = () => document.body.classList.add('portrait-ok');
+// v6: horizontal desde o início sem aviso bloqueante — fullscreen+lock no gesto;
+// em pé, o layout se adapta (CSS) e o jogo continua usável.
+function tryLandscape() {
+  if (!matchMedia('(pointer:coarse)').matches) return;
+  const el = document.documentElement;
+  const go = () => { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); };
+  if (!document.fullscreenElement && el.requestFullscreen) {
+    const p = el.requestFullscreen({ navigationUI: 'hide' });
+    if (p && p.then) p.then(go).catch(() => { try { el.requestFullscreen().then(go).catch(() => {}); } catch (e) {} });
+    else go();
+  } else go();
+}
 
 // ---------- showroom do menu / pódio (v5.0) ----------
 let menuLoopId = null, podiumMode = false;
@@ -1256,7 +1298,7 @@ function menuFrame() {
   const variant = Math.max(0, CARS.findIndex(c => c.id === save.car));
   let ok = false;
   if (window.Race3D && Race3D.supported && Race3D.renderShowroom) {
-    try { ok = Race3D.renderShowroom({ variant, color: save.color, podium: podiumMode }); } catch (e) { ok = false; }
+    try { ok = Race3D.renderShowroom({ variant, color: save.color, custom: save.custom, podium: podiumMode }); } catch (e) { ok = false; }
   }
   document.body.classList.toggle('showroom3d', !!ok);
   if (ok) { // limpa o overlay 2D (popups/confete do pódio continuam)
@@ -1272,8 +1314,29 @@ function menuFrame() {
       }
       ctx.globalAlpha = 1;
     }
-  } else if (!podiumMode) draw(false); // fallback: prévia 2D do circuito
+  } else { // fallback animado: carro em destaque com parallax, nunca tela vazia
+    drawMenuFallback();
+  }
   menuLoopId = requestAnimationFrame(menuFrame);
+}
+function drawMenuFallback() {
+  const W = canvas.width, H = canvas.height; if (!W || !H) return;
+  const t = performance.now() / 1000;
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#0a1424'); g.addColorStop(0.55, '#132238'); g.addColorStop(1, '#05080f');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  for (let i = 0; i < 5; i++) { // faixas de luz do estúdio deslizando
+    const x = ((i / 5 + t * 0.015) % 1) * W;
+    ctx.fillStyle = i % 2 ? 'rgba(0,200,255,.10)' : 'rgba(255,46,136,.08)';
+    ctx.fillRect(x, 0, W * 0.035, H);
+  }
+  ctx.fillStyle = 'rgba(10,16,28,.9)'; ctx.fillRect(0, H * 0.78, W, H * 0.22);
+  ctx.strokeStyle = 'rgba(53,208,255,.8)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.ellipse(W * 0.68, H * 0.80, W * 0.20, H * 0.045, 0, 0, 7); ctx.stroke();
+  const bob = Math.sin(t * 2.1) * H * 0.006;
+  const sway = Math.sin(t * 0.55) * W * 0.012;
+  drawCarSprite(W * 0.68 + sway, H * 0.815 + bob, W * 0.34, save.color,
+    Math.max(0, CARS.findIndex(c => c.id === save.car)), Math.sin(t * 0.55) * 0.012, null);
 }
 function startMenuLoop(podium) {
   podiumMode = !!podium;
@@ -1290,7 +1353,7 @@ function hideResults() { $('results').classList.add('hidden'); startMenuLoop(fal
 function startCountdown(sec) {
   stopMenuLoop();
   $('results').classList.add('hidden'); $('hud').classList.remove('hidden'); $('touch').classList.remove('hidden');
-  me.progress = 0; me.speed = 0; me.lane = 0; me.nitro = 50; me.tilt = 0; me.steerVel = 0; me.latVel = 0; me.yaw = 0; me.yawVel = 0; sparkBurst3d = null;
+  me.progress = 0; me.speed = 0; me.lane = 0; me.nitro = 50; me.tilt = 0; me.steerVel = 0; me.latVel = 0; me.yaw = 0; me.yawVel = 0; me.gear = 1; me.rpm = 0.24; me.pitch = 0; me.roll = 0; me.jumpH = 0; me.jumpVy = 0; me.slip = 0; sparkBurst3d = null;
   finishedSent = false; rivals.clear();
   if (offlineMode) for (const b of bots) rivals.set(b.id, b);
   buildTrackItems(); jumpT = 0;
@@ -1299,7 +1362,7 @@ function startCountdown(sec) {
     at: 250 + i * 155 + Math.random() * 80,
     lane: (Math.random() * 2 - 1) * 1.8, latVel: 0, yaw: 0, yawVel: 0,
     color: COLORS[(i * 3 + 1) % COLORS.length],
-    variant: i % 8,
+    variant: i % CARS.length,
     speed: 70 + Math.random() * 50,
     passed: false,
   }));
@@ -1326,7 +1389,7 @@ function startSolo() { // treino solo contra o relógio (sem sala, não mexe no 
   setTimeout(() => { if (soloMode) beginRace(); }, 3000);
 }
 function resultsPanel(title, sub, rowsHtml, prize, bestHtml, buttonsHtml) {
-  return `<div class="resPanel"><h2>${title}</h2><div class="resSub">${sub}</div>${rowsHtml}` +
+  return `<div class="resPanel"><div class="ccKicker">🏁 Resultado oficial</div><h2>${title}</h2><div class="resSub">${sub}</div>${rowsHtml}` +
     (prize ? `<div class="resPrize">🪙 +${prize.toLocaleString('pt-BR')} moedas</div>` : '') +
     (bestHtml || '') +
     `<div class="resBtns">${buttonsHtml}</div></div>`;
@@ -1379,7 +1442,7 @@ function startOffline() {
       topSpeed: car.top, accel: car.accel, nitro: 40 + hash(i * 13) * 50,
       nitroOn: false, mistakeT: 0, finished: false, place: null, finishMs: null,
       brakeK: 0.85 + hash(i * 41 + 5) * 0.35, pace: 0.97 + hash(i * 53 + 9) * 0.06,
-      _tilt: 0, _lastLane: 0,
+      _tilt: 0, _lastLane: 0, pitch: 0, roll: 0,
     };
   });
   startCountdown(3);
@@ -1401,7 +1464,7 @@ function updateBots(dt) {
     else b.nitro = Math.min(100, b.nitro + 5 * dt);
     if (b.mistakeT > 0) { b.mistakeT -= dt; targetTop *= 0.72; } // errou: alivia o pé
     else if (Math.random() < diff.mistake * dt * 0.16) b.mistakeT = 0.7 + Math.random() * 0.9;
-    if (b.speed < targetTop) b.speed = Math.min(targetTop, b.speed + b.accel * b.accelK * dt * (1 - b.speed / (targetTop * 1.3)));
+    if (b.speed < targetTop) { const bGi = gearInfo(b.speed, b.topSpeed); const bTorque = 0.6 + 0.55 * Math.sin(Math.min(1, bGi.rpm) * Math.PI * 0.82); b.speed = Math.min(targetTop, b.speed + b.accel * b.accelK * bTorque * dt * (1 - b.speed / (targetTop * 1.3))); b.pitch = lerp(b.pitch || 0, -0.03, 0.08); }
     else b.speed = Math.max(targetTop, b.speed - 115 * dt);
     // escolha de faixa: troca de tempos em tempos, desvia de obstáculos/trânsito/jogador
     b.laneTimer -= dt;
@@ -1591,17 +1654,48 @@ function loop(t) {
     if (usingNitro) me.nitro = Math.max(0, me.nitro - 32 * dt); else me.nitro = Math.min(100, me.nitro + 4 * dt);
     const braking = keys['arrowdown'] || keys['s'] || touch.brake;
     brakingNow = !!braking;
-    if (braking) me.speed = Math.max(0, me.speed - (me.speed > 180 ? 185 : 155) * dt); // freio forte em alta
-    else me.speed = Math.min(top, me.speed + car.accel * dt * (1 - me.speed / (top * 1.25)));
     const steer = (keys['arrowleft'] || keys['a'] || touch.left ? -1 : 0) + (keys['arrowright'] || keys['d'] || touch.right ? 1 : 0);
-    // direção com velocidade lateral (latVel): responde rápido, mas batida e
-    // força centrífuga empurram de verdade e o carro desliza/giro (yaw).
-    const steerAuthority = clamp(me.speed / 55, 0, 1) * (1.75 - clamp(me.speed / 340, 0, 1) * 0.42); // firme em alta, ágil em baixa
-    const handbrakeDrift = braking && steer !== 0 && me.speed > 105;
-    me.latVel = lerp(me.latVel, steer * steerAuthority * (handbrakeDrift ? 1.45 : 1), 1 - Math.pow(handbrakeDrift ? 0.0004 : 0.0018, dt));
-    if (handbrakeDrift) { me.nitro = Math.min(100, me.nitro + 9 * dt); me.yawVel += steer * 1.5 * dt; }
+    me.throttle = braking ? 0 : 1;
+    // ----- física longitudinal v6: torque por marcha/RPM, arrasto, freio por aderência -----
+    const gi0 = gearInfo(me.speed, car.top);
+    me.gear = gi0.gear; me.rpm = gi0.rpm;
+    const torqueCurve = 0.55 + 0.62 * Math.sin(Math.min(1, me.rpm) * Math.PI * 0.82); // pico no meio-alto do giro
+    const gearMul = [1.55, 1.28, 1.08, 0.92, 0.80, 0.70][me.gear - 1];
+    const powerK = (car.power / car.weight) / 0.30; // cv/kg normalizado
+    const drive = Math.min(150, car.accel * 1.05 * torqueCurve * gearMul * clamp(powerK, 0.8, 1.25));
+    const drag = 0.00042 * me.speed * me.speed + 1.6; // arrasto aerodinâmico + rolamento (km/h/s)
+    const airborne = me.jumpH > 0.05;
+    let accelNow = 0;
+    if (braking) {
+      const brakeDecel = (me.speed > 180 ? 185 : 155) * car.brake * car.grip;
+      accelNow = -brakeDecel;
+      me.speed = Math.max(0, me.speed - brakeDecel * dt);
+    } else if (!airborne) {
+      accelNow = drive * (1 - me.speed / (top * 1.22)) + (usingNitro ? 34 : 0) - drag * clamp(me.speed / top, 0, 1.15);
+      me.speed = clamp(me.speed + accelNow * dt, 0, top + 18);
+    } else {
+      me.speed = Math.max(0, me.speed - drag * 0.35 * dt);
+    }
+    // transferência de peso visual: pitch ao acelerar/frear, roll ao esterçar
+    me.pitch = lerp(me.pitch, clamp(-accelNow / 900, -0.055, 0.075), 1 - Math.pow(0.001, dt));
+    // ----- direção: aderência lateral, sub/sobreesterço, drift controlado -----
+    const speedMs = me.speed / 3.6;
+    const gripLat = car.grip * (airborne ? 0.12 : 1);
+    const steerAuthority = clamp(me.speed / 55, 0, 1) * (1.85 - clamp(me.speed / 360, 0, 1) * 0.55) * gripLat;
+    const handbrakeDrift = braking && steer !== 0 && me.speed > 105 && !airborne;
+    const understeer = clamp(1 - Math.max(0, me.speed - 210) / 520, 0.72, 1); // frente empurra em alta
+    const targetLat = steer * steerAuthority * understeer * (handbrakeDrift ? 1.5 : 1);
+    const latResponse = handbrakeDrift ? 0.00035 : 0.0022;
+    me.latVel = lerp(me.latVel, targetLat, 1 - Math.pow(latResponse, dt));
+    me.slip = lerp(me.slip, handbrakeDrift ? steer : clamp(me.latVel * 0.22, -0.6, 0.6), 1 - Math.pow(0.004, dt));
+    if (handbrakeDrift) { me.nitro = Math.min(100, me.nitro + 9 * dt); me.yawVel += steer * 1.7 * dt; me.speed = Math.max(0, me.speed - 14 * dt); }
     const curvNow = curvatureAt(me.progress);
-    if (curvNow) me.latVel -= curvNow * Math.pow(me.speed / 3.6, 2) * 0.016 * dt * 8;
+    if (curvNow && !airborne) {
+      const latG = curvNow * speedMs * speedMs; // aceleração lateral exigida pela curva
+      me.latVel -= latG * 0.016 * dt * 8 / Math.max(0.6, gripLat);
+      if (Math.abs(latG) > 9.5 * gripLat) me.speed = Math.max(0, me.speed - (Math.abs(latG) - 9.5 * gripLat) * 2.2 * dt); // passou do limite: perde velocidade
+    }
+    me.roll = lerp(me.roll, clamp(me.latVel * 0.028 + curvNow * speedMs * speedMs * 0.0016, -0.075, 0.075), 1 - Math.pow(0.002, dt));
     me.lane += me.latVel * dt;
     if (Math.abs(me.lane) > LANE_MAX) { // muro lateral: raspa, faísca e volta
       const side = Math.sign(me.lane);
@@ -1619,13 +1713,18 @@ function loop(t) {
       }
     }
     me.steerVel = lerp(me.steerVel, me.latVel, 0.4);
-    // giro da carroceria: mola amortecida puxando pro rumo, impactos torcem
-    const targetYaw = clamp(me.latVel * 0.05 + steer * 0.028, -0.16, 0.16);
+    const targetYaw = clamp(me.latVel * 0.05 + steer * 0.03 + me.slip * 0.10, -0.24, 0.24);
     me.yawVel += ((targetYaw - me.yaw) * 26 - me.yawVel * 7) * dt;
     me.yaw = clamp(me.yaw + me.yawVel * dt, -0.6, 0.6);
+    // salto da rampa com gravidade de verdade
+    if (me.jumpH > 0 || me.jumpVy > 0) {
+      me.jumpVy -= 21 * dt;
+      me.jumpH = Math.max(0, me.jumpH + me.jumpVy * dt);
+      if (me.jumpH === 0 && me.jumpVy < 0) { me.jumpVy = 0; shake = Math.min(1, shake + 0.22); }
+    }
+    jumpT = me.jumpH > 0.05 ? 0.5 : 0;
     me.progress += me.speed / 3.6 * dt;
     if (offlineMode) updateBots(dt);
-    if (jumpT > 0) jumpT = Math.max(0, jumpT - dt);
 
     // ----- física de impacto carro-carro (v4.0) -----
     // Caixas de 4,6 m x 0,5 lane: separação posicional (não atravessa),
@@ -1687,7 +1786,7 @@ function loop(t) {
       if (Math.abs(d) < 3.6 && Math.abs(o.lane - me.lane) < (OBS_HALF[o.type] || 0.3) + 0.25) {
         o.hit = true;
         if (o.type === 'ramp') {
-          if (me.speed > 90) { jumpT = 0.85; me.nitro = Math.min(100, me.nitro + 12); spawnPopup('VOOU! 🛫 +NITRO', '#00e5ff'); }
+          if (me.speed > 90) { me.jumpVy = clamp(me.speed / 3.6 * 0.16, 4.5, 9.5); me.jumpH = Math.max(me.jumpH, 0.05); me.nitro = Math.min(100, me.nitro + 12); spawnPopup('VOOU! 🛫 +NITRO', '#00e5ff'); }
         } else if (jumpT <= 0) {
           const side = me.lane >= o.lane ? 1 : -1;
           const hard = o.type === 'cone' ? 0.84 : o.type === 'crate' ? 0.55 : 0.62;
@@ -1761,7 +1860,7 @@ function loop(t) {
         vx: (Math.random() * 2 - 1) * 60, vy: -30 - Math.random() * 60,
         life: 0.5 + Math.random() * 0.4, t: 0, size: 8 + Math.random() * 14 });
     }
-    engineUpdate(me.speed, { nitro: usingNitro, braking: brakingNow, drifting: wasDrifting });
+    engineUpdate(me.speed, { nitro: usingNitro, braking: brakingNow, drifting: wasDrifting, throttle: me.throttle });
     if (usingNitro && !AudioSys.wasNitro) sfxNitro();
     AudioSys.wasNitro = !!usingNitro;
     if (usingNitro && (frameCount % 3) === 0) { // chamas a cada 3 frames: bem menos partículas
@@ -1783,7 +1882,7 @@ function loop(t) {
       else send({ type: 'finish' });
     }
   }
-  if (countdownOn) engineUpdate(55 + 65 * Math.abs(Math.sin(performance.now() / 240)), {}); // acelerando na largada
+  if (countdownOn) { me.gear = 1; me.rpm = 0.35 + 0.55 * Math.abs(Math.sin(performance.now() / 240)); engineUpdate(30, { throttle: 1 }); } // acelerando na largada
   // inclinação suave + vibração em alta velocidade
   const targetTilt = clamp(me.steerVel * 0.045, -0.085, 0.085);
   me.tilt = lerp(me.tilt, targetTilt, 0.16);
@@ -2311,7 +2410,7 @@ function draw(usingNitro) {
   if ((racing || countdownOn) && window.Race3D && Race3D.supported) {
     const ok = Race3D.render({
       map: currentMap, me, rivals: [...rivals.values()], traffic, obstacles, nitroPickups,
-      raceLength, trackPoint, curvatureAt, cars: CARS, saveCar: save.car, saveColor: save.color,
+      raceLength, trackPoint, curvatureAt, cars: CARS, saveCar: save.car, saveColor: save.color, custom: save.custom, jumpLift: me.jumpH || 0,
       usingNitro: !!usingNitro, braking: brakingNow, jumpT, shake, racing,
       countdown: countdownOn, cameraMode: save.camera,
       countdownK: countdownOn ? clamp((performance.now() - countdownStartAt) / (countdownTotal * 1000), 0, 1) : 1,
@@ -2492,7 +2591,7 @@ function draw(usingNitro) {
     // FOV abre com velocidade e nitro: a pista "alarga" embaixo da câmera
     out.half = lerp(W * 0.014, W * (0.50 + fovKick * 0.045 + speedK * 0.035), p);
     const dist = VIEW * (1 - out.t);
-    out.cx = W / 2 + latAt(dist) * W * 0.0016 - me.lane * out.half * 0.38;
+    out.cx = W / 2 + latAt(dist) * W * 0.0016 - me.lane * out.half / 2.55;
     // relevo: cristas/vales deslocam o meio da pista (subidas e descidas)
     out.y = horizon + p * (H - horizon) + Math.sin(me.progress / 430 + (1 - p) * 2.6) * H * 0.10 * p * (1 - p);
     return out;
@@ -2501,7 +2600,7 @@ function draw(usingNitro) {
     const t = clamp(1 - dist / VIEW, 0, 1);
     const p = Math.pow(t, 2.35);
     geom(p, out);
-    out.x = out.cx + lane * out.half * 0.42; out.p = p; out.s = p;
+    out.x = out.cx + lane * out.half / 2.55; out.p = p; out.s = p;
     return out;
   };
 
@@ -2529,7 +2628,7 @@ function draw(usingNitro) {
     // zebra vermelha/branca
     const zebra = neon ? (segIdx % 2 ? '#ff2e88' : '#00e5ff') : segIdx % 2 ? '#e53935' : '#f5f5f5';
     trap(a.cx - a.half * 1.08, a.cx - a.half, b.cx - b.half * 1.08, b.cx - b.half, zebra);
-    trap(a.cx + a.half, a.cx + a.half * 1.08, b.cx + a.half, b.cx + b.half * 1.08, zebra);
+    trap(a.cx + a.half, a.cx + a.half * 1.08, b.cx + b.half, b.cx + b.half * 1.08, zebra);
     // trechos de paralelepípedo alternando com asfalto molhado
     const cobble = currentMap === 'cidade' && Math.floor((me.progress + distMid) / 380) % 2 === 1;
     trap(a.cx - a.half, a.cx + a.half, b.cx - b.half, b.cx + b.half, cobble ? '#4a3f42' : costa ? (segIdx % 2 ? '#3a4152' : '#333a4a') : neon ? (segIdx % 2 ? '#1d2140' : '#181c36') : (segIdx % 2 ? '#2c2f3d' : '#262936'));
@@ -2581,27 +2680,13 @@ function draw(usingNitro) {
     }
   }
 
-  // reflexos tremulantes das luzes no asfalto molhado
-  ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < (perfScale < 0.68 ? 0 : 7); i++) {
-    const dist = ((i * 37 + Math.floor(me.progress / 37) * 37) - me.progress + 370) % 340;
-    const seg = Math.floor((me.progress + dist) / 37);
-    const side = i % 2 ? 1 : -1;
-    const pr = project(dist, side * (1.2 + hash(seg * 3 + i) * 0.8), _pr);
-    if (pr.p < 0.02) continue;
-    const len = pr.p * H * 0.16, wid = Math.max(1.2, pr.p * W * 0.012);
-    const cols = ['255,190,110', '255,46,136', '0,229,255', '255,213,74'];
-    ctx.fillStyle = `rgba(${cols[seg % 4]},${(neon ? 0.24 : 0.13) * pr.p})`; // sem gradiente por reflexo (caro no iPhone)
-    ctx.fillRect(pr.x - wid / 2 + Math.sin(performance.now() / 90 + i) * wid * 0.4, pr.y - len, wid, len * 1.4);
-  }
-  ctx.restore();
-
+  // v6: sem reflexos desenhados no meio do asfalto (parecia detalhe bugado)
   // ----- barreiras de concreto -----
   for (const side of [-1, 1]) {
     for (let d = 312; d > 0; d -= 24) {
       const d0 = d - (me.progress % 24), d1 = d0 - 24;
       if (d1 < -24) continue;
-      const pA = project(Math.max(0, d0), side * 2.62, _pa), pB = project(Math.max(0, d1), side * 2.62, _pb);
+      const pA = project(Math.max(0, d0), side * 2.95, _pa), pB = project(Math.max(0, d1), side * 2.95, _pb);
       const hA = pA.p * H * 0.085, hB = pB.p * H * 0.085;
       const seg = Math.floor((me.progress + d0) / 24);
       ctx.fillStyle = costa ? (seg % 2 ? '#eceff1' : '#cfd8dc') : neon ? (seg % 2 ? '#2c2a52' : '#242244') : (seg % 2 ? '#b9b4ac' : '#a49e96');
@@ -2649,16 +2734,16 @@ function draw(usingNitro) {
     if (d.kind === 'side') {
       const roll = hash(d.seg * 17 + (d.side > 0 ? 3 : 0));
       if (costa) { // palmeiras, árvores e placas da orla
-        const pr = project(Math.max(0, d.dist), d.side * 2.95, _pr);
+        const pr = project(Math.max(0, d.dist), d.side * 3.45, _pr);
         drawSideObject(roll < 0.55 ? 5 : roll < 0.8 ? 0 : 2, pr.x, pr.y, pr.p * H / 262, d.seg);
       } else if (roll < (neon ? 0.56 : 0.68)) { // prédio clássico colado na calçada
-        const pr = project(Math.max(0, d.dist), d.side * 3.70, _pr);
+        const pr = project(Math.max(0, d.dist), d.side * 4.45, _pr);
         const bh = pr.p * H * 1.14, bw = bh * 320 / 460 * 1.05;
         if (bh > 3) {
           const bi = Math.floor(hash(d.seg * 23 + (d.side > 0 ? 5 : 0)) * 8);
           const img = scaledSprite(buildingSprites[bi], 'bld' + bi, bw);
           // face lateral (caixa 3D simples): parede escura fugindo pro ponto de fuga
-          const innerX = pr.x - d.side * bw * 0.5, dx = -d.side * bw * 0.20, dy = -bh * 0.055;
+          const innerX = pr.x - d.side * bw * 0.5, dx = -d.side * bw * 0.10, dy = -bh * 0.055;
           ctx.fillStyle = 'rgba(46,32,44,.92)';
           ctx.beginPath();
           ctx.moveTo(innerX, pr.y); ctx.lineTo(innerX + dx, pr.y + dy);
@@ -2673,15 +2758,15 @@ function draw(usingNitro) {
           ctx.restore();
         }
       } else if (roll < (neon ? 0.92 : 0.86)) { // poste de luz aceso
-        const pr = project(Math.max(0, d.dist), d.side * 2.75, _pr);
+        const pr = project(Math.max(0, d.dist), d.side * 3.15, _pr);
         drawSideObject(1, pr.x, pr.y, pr.p * H / 252, d.seg);
       } else { // árvore da calçada
-        const pr = project(Math.max(0, d.dist), d.side * 2.95, _pr);
+        const pr = project(Math.max(0, d.dist), d.side * 3.45, _pr);
         drawSideObject(0, pr.x, pr.y, pr.p * H / 272, d.seg);
       }
     } else if (d.kind === 'fortress') {
-      const pr = project(Math.max(0, d.dist), d.side * 4.0, _pr);
-      drawCastle(pr.x - pr.p * W * 0.20, pr.y, Math.max(0.03, pr.p * H / 165), costa ? 'rgba(120,144,156,.97)' : 'rgba(96,72,66,.97)');
+      const pr = project(Math.max(0, d.dist), d.side * 5.1, _pr);
+      drawCastle(pr.x - pr.p * W * 0.10, pr.y, Math.max(0.03, pr.p * H / 165), costa ? 'rgba(120,144,156,.97)' : 'rgba(96,72,66,.97)');
     } else if (d.kind === 'bridge') {
       const pr = project(d.dist, 0, _pr);
       drawBridge(pr.cx, pr.y, pr.half, Math.max(0.02, pr.p * H / 620));
@@ -2777,7 +2862,7 @@ function draw(usingNitro) {
     if (Math.abs(curvAhead) > 0.0012) { // setas só nas curvas de verdade
       const dir = Math.sign(curvAhead);
       for (let i = 0; i < 3; i++) {
-        const pr = project(105 + i * 55, -dir * 2.25, _pr);
+        const pr = project(105 + i * 55, -dir * 3.15, _pr);
         const s2 = Math.max(4, pr.p * H * 0.085);
         const pulse = 0.65 + 0.35 * Math.sin(performance.now() / 160 - i * 1.2);
         ctx.save(); // brilho sem shadowBlur (caríssimo no canvas do iPhone): halo translúcido atrás
@@ -2865,7 +2950,7 @@ function draw(usingNitro) {
   const myVariant = Math.max(0, CARS.findIndex(c => c.id === save.car));
   const speedVibe = me.speed > 200 ? (Math.random() * 2 - 1) * (me.speed - 200) / 160 * 2.2 : 0;
   const carW = W * 0.245 * (1 + fovKick * 0.05 + speedK * 0.02); // câmera perto: carro grande
-  const jumpLift = jumpT > 0 ? Math.sin((0.85 - jumpT) / 0.85 * Math.PI) * H * 0.11 : 0;
+  const jumpLift = clamp(me.jumpH || 0, 0, 3.2) * H * 0.038;
   drawCarSprite(W / 2, H * 0.985 + speedVibe - jumpLift, carW * (1 + jumpLift / H * 0.35), save.color, myVariant,
     clamp(me.tilt * 1.5, -0.13, 0.13), null, null, clamp(me.steerVel * 0.35, -0.5, 0.5));
 
@@ -2995,3 +3080,17 @@ resize();
 renderMaps(); // agora com o traçado pronto pro cartão do circuito
 updateTopbar();
 startMenuLoop(false);
+// splash de abertura: toque desbloqueia áudio + tenta horizontal, depois some
+(function () {
+  const sp = $('splash'); if (!sp) return;
+  let done = false;
+  const dismiss = () => {
+    if (done) return; done = true;
+    unlockAudio(); tryLandscape(); sfxClick();
+    sp.classList.add('gone');
+    setTimeout(() => sp.remove(), 520);
+  };
+  sp.addEventListener('pointerup', dismiss);
+  sp.addEventListener('click', dismiss);
+  setTimeout(() => { if (!done) { /* continua visível até o toque: é o gesto que libera o som */ } }, 100);
+})();

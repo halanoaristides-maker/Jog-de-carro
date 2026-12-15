@@ -16,6 +16,14 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="splash" role="button" aria-label="Toque para começar">
+  <div class="splashInner">
+    <small>HALANO APRESENTA</small>
+    <h1>ASFALTO <span>NEON</span></h1>
+    <p>Corrida 3D · Offline contra bots · Multiplayer</p>
+    <button id="splashBtn">TOQUE PARA COMEÇAR</button>
+  </div>
+</div>
 
 <header id="topbar">
   <div class="tbPilot"><span class="tbAvatar">🏎️</span><span class="tbPilotTxt"><small>Piloto</small><b id="tbName">Piloto</b></span></div>
@@ -95,6 +103,8 @@
       <div id="cars"></div>
       <label>Cor do carro</label>
       <div id="colors"></div>
+      <label>Personalização</label>
+      <div id="customRow"></div>
       <p class="hint">Moedas são ganhas por posição em cada corrida: 1º = 800, 2º = 600, 3º = 450, 4º = 350, 5º = 250, 6º = 180, 7º = 120, 8º = 80.</p>
     </div>
     </div>
@@ -122,8 +132,8 @@
         <h2>ASFALTO <span>NEON</span></h2>
         <p class="creditsBy">Criado por <b>Halano</b></p>
         <p>Desenvolvido em parceria com <b>Muse</b>, assistente pessoal do Halano — código, arte e sons gerados por programação, sem copiar nenhum jogo comercial.</p>
-        <p>Dois modos: offline contra 7 bots ou multiplayer online com salas por código e chat. Garagem com 8 carros, 3 circuitos em 3D de verdade escolhidos num mapa-múndi, showroom com o carro girando, câmera de cockpit, pista larga de 5 faixas, obstáculos, nitro na pista, batidas com física de impacto, som de motor por marcha e moedas por posição.</p>
-        <p class="creditsVer">Versão 5.0 · Obrigado por jogar! 🏁</p>
+        <p>Dois modos: offline contra 7 bots ou multiplayer online com salas por código e chat. Garagem com 13 carros personalizáveis, 3 circuitos em 3D de verdade escolhidos num mapa-múndi, showroom com o carro girando, câmera de cockpit, pista larga de 5 faixas, obstáculos, nitro na pista, batidas com física de impacto, som de motor por marcha e moedas por posição.</p>
+        <p class="creditsVer">Versão 6.0 · Obrigado por jogar! 🏁</p>
         <p class="hint" style="display:block"><a href="/privacidade.html" target="_blank" rel="noopener" style="color:#57d7ff">Política de Privacidade</a></p>
       </div>
     </div>
@@ -154,11 +164,11 @@
       <div class="tleft"><button id="btnLeft" aria-label="Esquerda">◀</button><button id="btnRight" aria-label="Direita">▶</button></div>
       <div class="tright"><button id="btnBrake">FREIO</button><button id="btnNitro">NITRO 🔥</button></div>
     </div>
-    <div id="rotate"><div>🔄<br><b>Gire o celular</b><br>pra correr na horizontal, em tela cheia</div></div>
+    <div id="rotate" aria-hidden="true"><span>↔</span></div>
     <div id="results" class="hidden"></div>
   </section>
 </main>
-<div id="rotateMenu"><div>🔄<br><b>Gire o celular</b><br>o jogo é todo na horizontal, desde o menu<br><button id="portraitOk" class="primary">Continuar assim mesmo</button></div></div>
+<div id="rotateMenu" aria-hidden="true"><span>↔</span></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="race3d.js"></script>
 <script src="game.js"></script>

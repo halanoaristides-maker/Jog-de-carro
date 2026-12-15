@@ -336,3 +336,44 @@ body.racing header#topbar{display:none}
   #circuitCard{width:min(250px,42vw)}
 }
 body:has(#results:not(.hidden)) #panel{visibility:hidden}
+
+/* ===== v6.0 splash, showroom corrigido, retrato utilizável, personalização, pódio ===== */
+#splash{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;background:radial-gradient(110% 100% at 72% 18%,rgba(0,150,199,.34),transparent 52%),radial-gradient(90% 90% at 12% 88%,rgba(255,46,136,.30),transparent 55%),linear-gradient(160deg,#0a1424,#05080f 72%);transition:opacity .45s ease}
+#splash.gone{opacity:0;pointer-events:none}
+.splashInner{text-align:center;padding:24px;animation:splashIn .7s cubic-bezier(.16,1.2,.3,1) both}
+@keyframes splashIn{from{opacity:0;transform:translateY(18px) scale(.97)}to{opacity:1;transform:none}}
+.splashInner small{letter-spacing:6px;color:var(--gt-dim);font-size:11px}
+.splashInner h1{font-size:clamp(44px,11vh,92px);font-weight:300;letter-spacing:8px;line-height:1.02;margin:10px 0 8px}
+.splashInner h1 span{font-weight:800;background:linear-gradient(90deg,#00e5ff,#ff2e88 65%,#ff7a00);-webkit-background-clip:text;background-clip:text;color:transparent}
+.splashInner p{color:#c7d3df;letter-spacing:2px;font-size:clamp(11px,2.4vh,14px);text-transform:uppercase}
+#splashBtn{margin-top:26px;background:linear-gradient(90deg,#e8b400,#ffd54a);color:#171200;border:none;font-weight:900;letter-spacing:3px;padding:15px 30px;border-radius:999px;font-size:15px;box-shadow:0 14px 36px rgba(255,180,0,.28);animation:soundPulse 1.8s ease-in-out infinite}
+/* BUG v5: esta regra escondia o showroom (especificidade maior que body.showroom3d) */
+body:not(.racing):not(.racing3d):not(.showroom3d) #game3d{display:none}
+body.showroom3d #game3d{display:block!important}
+/* sem aviso bloqueante de girar: só ícone discreto em retrato */
+#rotate,#rotateMenu{display:none!important}
+@media (orientation:portrait){
+  #rotateMenu{display:flex!important;position:fixed;top:calc(54px + env(safe-area-inset-top));right:10px;left:auto;bottom:auto;width:34px;height:34px;z-index:60;background:rgba(8,12,20,.55);border:1px solid var(--gt-line);border-radius:50%;align-items:center;justify-content:center;color:#fff;font-size:17px;pointer-events:none;padding:0}
+  body.racing #rotate{display:flex!important;position:absolute;top:calc(10px + env(safe-area-inset-top));right:64px;left:auto;bottom:auto;width:34px;height:34px;z-index:65;background:rgba(8,12,20,.45);border:1px solid var(--gt-line);border-radius:50%;align-items:center;justify-content:center;color:#fff;font-size:17px;pointer-events:none;padding:0}
+  /* retrato utilizável: painel em coluna, mapa empilhado */
+  #panel{padding:8px}
+  #page-jogar .card{width:min(460px,94vw)}
+  #worldWrap{flex-direction:column}
+  #worldMap{min-height:34vh}
+  #circuitCard{width:100%}
+  #page-carros #cars{grid-template-columns:1fr 1fr}
+  header#topbar{gap:9px;padding:6px 10px}
+  .tbCredits{padding-left:9px}.tbCar{padding-left:9px}
+  #results{align-items:center;padding:14px}
+  #results .resPanel{width:min(480px,94vw)}
+}
+#customRow{display:flex;flex-wrap:wrap;gap:8px 16px;margin:2px 0 6px}
+.custGrp{display:flex;align-items:center;gap:5px}
+.custGrp span{font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:var(--gt-dim);margin-right:2px}
+.custBtn{padding:5px 10px;border-radius:999px;background:rgba(255,255,255,.06);border:1.5px solid var(--gt-line);color:#c7d3df;font-size:12px;font-weight:700}
+.custBtn.sel{background:#ffd54a;color:#171200;border-color:#ffd54a}
+.ccNav{display:flex;align-items:center;justify-content:center;gap:14px;color:var(--gt-dim);font-size:12px;letter-spacing:2px}
+.ccNav button{width:38px;height:32px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid var(--gt-line);color:#fff;font-size:20px;line-height:1}
+.mapPin{padding:14px 18px 2px;margin:-14px -18px 0} /* área de toque maior sem mover o pino */
+#results .resPanel{border-top:3px solid #ffd54a}
+#results h2{text-transform:uppercase}
