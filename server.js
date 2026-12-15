@@ -52,8 +52,8 @@ const clientsByCode = new Map(); // playerCode (AN-XXXXXX) -> conexão (presenç
 let nextId = 1;
 
 const RACE_LENGTH = 4200; // metros
-const MAPS = ['cidade', 'costa', 'neon']; // mapas jogáveis (cliente antigo ignora o campo)
-const MAP_NAMES = { cidade: 'Cidade Ensolarada', costa: 'Costa Ensolarada', neon: 'Noite Neon' };
+const MAPS = ['cidade', 'costa', 'neon', 'mossoro', 'barcelona', 'monaco', 'canberra']; // mapas jogáveis (cliente antigo cai pra cidade)
+const MAP_NAMES = { cidade: 'Cidade Ensolarada', costa: 'Costa Ensolarada', neon: 'Noite Neon', mossoro: 'Mossoró · Nova Betânia', barcelona: 'Barcelona · Eixample', monaco: 'Mônaco · Riviera', canberra: 'Canberra · Lago' };
 const cleanMap = m => MAPS.includes(m) ? m : 'cidade';
 
 function makeCode() {

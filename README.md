@@ -2,6 +2,18 @@
 
 Jogo de corrida arcade com **dois modos**: **🤖 Offline** contra 7 bots (sem internet, dificuldade Fácil/Normal/Difícil) e **🌐 Multiplayer** de verdade — você cria uma sala, manda o código pros amigos, e todo mundo corre junto de qualquer celular ou computador, com chat em grupo, chat individual (DM), garagem, troca de cor e moedas por posição.
 
+## Versão 8.0 — abertura minimalista, home só com o carro e 4 cidades novas
+
+- **Abertura:** só o nome do jogo, minimalista, em fundo preto (toque para começar desbloqueia áudio e horizontal).
+- **Tela inicial:** somente o carro girando no showroom; **Offline/Multiplayer** ficam na aba **Correr**; alteração de nome **somente** nas configurações ⚙️.
+- **4 circuitos novos** (7 no total, pinos no mapa-múndi nos lugares certos), desenhados por código e inspirados nas cidades — sem copiar imagens do Google Maps:
+  - **Mossoró · Nova Betânia (RN):** avenidas largas, comércios baixos com letreiros, palmeiras, arbustos de caatinga, caixa d'água e torre de igreja ao fundo, céu forte do sertão.
+  - **Barcelona · Eixample:** quarteirões clássicos, praças octogonais com fonte, torres ao fundo, palmeiras e o Mediterrâneo ao lado.
+  - **Mônaco · Riviera:** prédios altos colados, barreiras vermelho/branco, porto com iates e **túnel curto** com luzes internas.
+  - **Canberra · Lago:** avenidas arborizadas, lago, torre-monumento e prédio branco com gramado no teto ao fundo, colinas verdes.
+- **Resolução e preset de verdade:** a altura interna dos canvases 3D/2D é exatamente a escolhida (144p…Full HD+, sem teto escondido nem redução adaptativa de tamanho); as configurações mostram o valor aplicado (ex.: 2560×1440 · Ultra · sombras 4096).
+- **Gameplay estilo GT:** semáforo de largada com 5 luzes, zebras vermelho/branco, placas de distância 150/100/50, grama/áreas de escape, HUD completo e **CHEGADA com a posição grande** antes do pódio.
+
 ## Versão 7.0 — configurações, níveis/XP, amigos por código e carros distintos
 
 - **⚙️ Configurações** no canto superior da tela inicial: nome do piloto, nível/XP, código de jogador, HUD da corrida (Completo GT / Minimalista / Sem HUD), **resolução de 144p até Full HD+** (pede confirmação e aplica na hora) e **preset gráfico** (Básico/Médio/Alto/Ultra: sombras, partículas, densidade do cenário, distância de desenho). Tudo salvo no aparelho.
