@@ -1,4 +1,8 @@
-// Asfalto Neon 9.0 — renderizador 3D + showroom/pódio do menu (WebGL/Three.js) da corrida.
+// Asfalto Neon 10.0 — renderizador 3D + showroom/pódio do menu (WebGL/Three.js) da corrida.
+// v10.0: reflexos dinâmicos reais via CubeCamera (a aproximação viável na web
+// ao ray tracing de console — WebGL no iPhone não tem RT de hardware),
+// pintura física multicamada com clearcoat, exposição adaptativa (pupila)
+// e clima/atmosfera dinâmicos. Preset Básico desliga o pesado; Ultra liga tudo.
 // Arte e modelos 100% originais e procedurais (texturas e geometria geradas
 // por código). Se o Three.js (CDN) ou o WebGL falharem, `supported` fica
 // false e o game.js mantém o renderizador canvas 2D — menu, multiplayer,
@@ -22,14 +26,21 @@
   // v7.0: resolução (144p…Full HD+) e preset gráfico escolhidos nas configurações
   let displayResH = 1080, presetName = 'alto';
   const PRESETS = {
-    basico: { shadow: 0,    particle: 0.30, detail: 0.45, fogFar: 0.55, env: 0.45, clouds: 10 },
-    medio:  { shadow: 1024, particle: 0.60, detail: 0.70, fogFar: 0.78, env: 0.80, clouds: 20 },
-    alto:   { shadow: 2048, particle: 1.00, detail: 1.00, fogFar: 1.00, env: 1.15, clouds: 34 },
-    ultra:  { shadow: 4096, particle: 1.45, detail: 1.30, fogFar: 1.18, env: 1.45, clouds: 48 },
+    // cube: resolução do reflexo dinâmico (CubeCamera); cubeRace: também na
+    // corrida (só Ultra, como o PS5 Pro); clearcoat: verniz da pintura;
+    // weather: clima dinâmico/chuva/nuvens em camadas.
+    basico: { shadow: 0,    particle: 0.30, detail: 0.45, fogFar: 0.55, env: 0.45, clouds: 8,  cube: 0,   cubeRace: false, clearcoat: 0,    weather: 0 },
+    medio:  { shadow: 1024, particle: 0.60, detail: 0.70, fogFar: 0.78, env: 0.80, clouds: 18, cube: 64,  cubeRace: false, clearcoat: 0.65, weather: 0.55 },
+    alto:   { shadow: 2048, particle: 1.00, detail: 1.00, fogFar: 1.00, env: 1.15, clouds: 30, cube: 128, cubeRace: false, clearcoat: 0.9,  weather: 0.85 },
+    ultra:  { shadow: 4096, particle: 1.45, detail: 1.30, fogFar: 1.18, env: 1.45, clouds: 44, cube: 128, cubeRace: true,  clearcoat: 1,    weather: 1 },
   };
   const preset = () => PRESETS[presetName] || PRESETS.alto;
   let sunLight = null, hemiLight = null, neonFill1 = null, neonFill2 = null, skyMat = null, sunSprite = null, cloudGroup = null;
   let mountainGroup = null, stars = null, lampGlows = [], streaks = [], chevrons = [];
+  let cloudLayer2 = null, rainPts = null, roadMatRef = null, seaMatRef = null;
+  // v10.0: reflexo dinâmico (CubeCamera) + clima/exposição adaptativa
+  let cubeCam = null, cubeRT = null, cubeRes = 0, cubeTimer = 0, cubeUpdates = 0, cubeInRace = false;
+  let weather = null, exposureCur = 1.12, exposureTarget = 1.12, tunnelExitAt = -99, raceClock = 0;
   let viaducts = [], trafficLights = [], finishGantry = null, startGantry = null;
   let playerCar = null, playerKey = '';
   const rivalCars = new Map();        // id -> {group, key, label, labelName, wheels[]}
@@ -205,6 +216,85 @@
       }
     });
   }
+  let flakeTexCache = null;
+  function flakeTex() { // partículas metálicas/perolizadas da pintura (micro-ruído)
+    if (flakeTexCache) return flakeTexCache;
+    flakeTexCache = makeTex(256, 256, (g, w, h) => {
+      g.fillStyle = '#8a8a8a'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 9000; i++) {
+        const v = 90 + Math.floor(Math.random() * 165);
+        g.fillStyle = `rgb(${v},${v},${v})`;
+        g.fillRect(Math.random() * w, Math.random() * h, 1.3, 1.3);
+      }
+    }, { repeat: true });
+    flakeTexCache.repeat.set(6, 6);
+    return flakeTexCache;
+  }
+  // Pintura automotiva multicamada (v10.0): tinta base + flocos metálicos/
+  // perolizados (roughness/bump microscópico) + verniz clearcoat físico por
+  // cima (MeshPhysicalMaterial). No Básico, material simples e leve.
+  function paintMaterial(colorHex, accentHex) {
+    const pr = preset();
+    if (!pr.clearcoat || typeof THREE.MeshPhysicalMaterial !== 'function') {
+      const m = new THREE.MeshStandardMaterial({ color: new THREE.Color(colorHex), metalness: 0.82, roughness: 0.28, envMap, envMapIntensity: 1.25 });
+      m.userData.reflective = true; return m;
+    }
+    const m = new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color(colorHex),
+      metalness: 0.55, roughness: 0.34,
+      roughnessMap: flakeTex(), bumpMap: flakeTex(), bumpScale: 0.012,
+      clearcoat: pr.clearcoat, clearcoatRoughness: 0.10,
+      envMap, envMapIntensity: 1.75 * pr.env,
+      emissive: new THREE.Color(accentHex || '#000000'), emissiveIntensity: 0.035, // brilho perolizado sutil
+    });
+    m.userData.reflective = true; m.userData.clearcoat = pr.clearcoat;
+    return m;
+  }
+  function glassMaterial() {
+    const pr = preset();
+    const opts = { color: 0x0c1420, metalness: 0.95, roughness: 0.06, envMap, envMapIntensity: 2.0 };
+    const m = (pr.clearcoat && typeof THREE.MeshPhysicalMaterial === 'function')
+      ? new THREE.MeshPhysicalMaterial({ ...opts, clearcoat: 1, clearcoatRoughness: 0.04 })
+      : new THREE.MeshStandardMaterial(opts);
+    m.userData.reflective = true; return m;
+  }
+  function chromeMaterial() {
+    const m = new THREE.MeshStandardMaterial({ color: 0xd7dde6, metalness: 1, roughness: 0.14, envMap, envMapIntensity: 1.8 });
+    m.userData.reflective = true; return m;
+  }
+  // Aponta os materiais refletivos de um carro pra textura do CubeCamera
+  // (reflexo dinâmico real do entorno) ou de volta pro envMap estático.
+  function applyReflection(group, tex) {
+    if (!group) return;
+    group.traverse(o => {
+      if (o.material && o.material.userData && o.material.userData.reflective) {
+        o.material.envMap = tex || envMap;
+        o.material.needsUpdate = true;
+      }
+    });
+  }
+  function ensureCubeCamera() {
+    const res = preset().cube;
+    if (!res || typeof THREE.CubeCamera !== 'function' || typeof THREE.WebGLCubeRenderTarget !== 'function') return null;
+    if (cubeCam && cubeRes === res) return cubeCam;
+    if (cubeRT && cubeRT.dispose) cubeRT.dispose();
+    cubeRT = new THREE.WebGLCubeRenderTarget(res, {
+      generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
+    });
+    cubeCam = new THREE.CubeCamera(0.25, 900, cubeRT);
+    cubeRes = res; cubeTimer = 0;
+    return cubeCam;
+  }
+  // Renderiza o entorno nas 6 faces do cubo a partir do carro: a lataria
+  // passa a refletir pista, prédios, céu e carros próximos de verdade.
+  function updateCubeReflection(sceneRef, x, y, z) {
+    const cam = ensureCubeCamera();
+    if (!cam || !renderer || !sceneRef) return false;
+    cam.position.set(x, y, z);
+    cam.update(renderer, sceneRef);
+    cubeUpdates++;
+    return true;
+  }
   function stripeTex(c1, c2, diagonal) {
     return makeTex(128, 128, (g, w, h) => {
       g.fillStyle = c1; g.fillRect(0, 0, w, h);
@@ -333,13 +423,10 @@
     const shape = CAR_SHAPES[((variant % CAR_SHAPES.length) + CAR_SHAPES.length) % CAR_SHAPES.length];
     const cust = custom || {};
     const group = new THREE.Group();
-    const paint = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(colorHex), metalness: 0.90, roughness: 0.20,
-      envMap, envMapIntensity: 1.65,
-    });
-    const glass = new THREE.MeshStandardMaterial({ color: 0x0c1420, metalness: 0.95, roughness: 0.06, envMap, envMapIntensity: 2.0 });
+    const paint = paintMaterial(colorHex, ACCENTS[((variant % ACCENTS.length) + ACCENTS.length) % ACCENTS.length]);
+    const glass = glassMaterial();
     const dark = new THREE.MeshStandardMaterial({ color: 0x14161c, metalness: 0.4, roughness: 0.72 });
-    const chrome = new THREE.MeshStandardMaterial({ color: 0xd7dde6, metalness: 1, roughness: 0.14, envMap, envMapIntensity: 1.8 });
+    const chrome = chromeMaterial();
     const accent = new THREE.MeshStandardMaterial({ color: new THREE.Color(ACCENTS[((variant % ACCENTS.length) + ACCENTS.length) % ACCENTS.length]), metalness: 0.6, roughness: 0.35, envMap, envMapIntensity: 1 });
     const ledRed = new THREE.MeshStandardMaterial({ color: 0x330008, emissive: 0xff1638, emissiveIntensity: 2.4 });
     const ledWhite = new THREE.MeshStandardMaterial({ color: 0x222222, emissive: 0xfff2cf, emissiveIntensity: 2.8 });
@@ -433,7 +520,7 @@
       const steerG = new THREE.Group(); steerG.position.set(wx * (W / 1.86), wheelR, wz);
       const spinG = new THREE.Group();
       const tire = new THREE.Mesh(wheelGeo, tireMat); tire.castShadow = true;
-      const gold = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 1, roughness: 0.28, envMap, envMapIntensity: 1.3 });
+      const gold = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 1, roughness: 0.28, envMap, envMapIntensity: 1.3 }); gold.userData.reflective = true;
       const hub = new THREE.Mesh(hubGeo, cust.wheels === 1 ? dark : cust.wheels === 2 ? accent : cust.wheels === 3 ? gold : chrome);
       spinG.add(tire); spinG.add(hub); steerG.add(spinG);
       group.add(steerG);
@@ -452,7 +539,7 @@
       new THREE.MeshBasicMaterial({ map: radialTex('rgba(0,0,0,.52)', 'rgba(0,0,0,0)'), transparent: true, depthWrite: false }));
     blob.rotation.x = -Math.PI / 2; blob.position.y = 0.03;
     group.add(blob);
-    group.userData = { wheels, flames, paint, ledRed, len: shape.len };
+    group.userData = { wheels, flames, paint, glass, ledRed, len: shape.len, clearcoat: paint.userData.clearcoat || 0 };
     return group;
   }
   function disposeGroup(group) {
@@ -460,6 +547,74 @@
       if (o.geometry) o.geometry.dispose();
       if (o.material) { if (o.material.map && o.material.map.isCanvasTexture) o.material.map.dispose(); o.material.dispose(); }
     });
+  }
+
+  // ---------- clima e atmosfera dinâmicos (v10.0) ----------
+  // Hora do dia evolui devagar durante a corrida; umidade/temperatura/chuva
+  // alteram névoa, brilho do asfalto molhado, nuvens e iluminação global.
+  const CLIMATE = {
+    cidade:    { hour: 10.4, temp: 27, humidity: 0.52, rain: 0.16, label: 'Ensolarado' },
+    costa:     { hour: 11.2, temp: 29, humidity: 0.68, rain: 0.10, label: 'Brisa do mar' },
+    neon:      { hour: 21.6, temp: 23, humidity: 0.78, rain: 0.30, label: 'Noite úmida' },
+    mossoro:   { hour: 15.2, temp: 36, humidity: 0.34, rain: 0.03, label: 'Sol forte do sertão' },
+    barcelona: { hour: 12.6, temp: 26, humidity: 0.60, rain: 0.12, label: 'Mediterrâneo' },
+    monaco:    { hour: 14.1, temp: 25, humidity: 0.64, rain: 0.18, label: 'Riviera' },
+    canberra:  { hour: 10.8, temp: 22, humidity: 0.48, rain: 0.14, label: 'Céu amplo' },
+  };
+  function initWeather(map) {
+    const c = CLIMATE[map] || CLIMATE.cidade;
+    weather = {
+      map, hour: c.hour, temp: c.temp, humidity: c.humidity, label: c.label,
+      rainBase: c.rain, rain: 0, cloudCover: 0.35 + c.humidity * 0.4,
+      wet: 0, daylight: 1, phase: hash(map.length * 37 + c.hour) * 20,
+    };
+    raceClock = 0; tunnelExitAt = -99;
+    const theme = THEMES[map] || THEMES.cidade;
+    exposureCur = theme.exposure; exposureTarget = theme.exposure;
+    return weather;
+  }
+  // Avança o clima; devolve fatores pra iluminação/névoa/asfalto.
+  function stepWeather(dt, map, theme) {
+    if (!weather || weather.map !== map) initWeather(map);
+    const w = weather, k = preset().weather;
+    raceClock += dt;
+    if (k > 0) {
+      w.hour = (w.hour + dt * 0.008 * k) % 24; // ~1h de relógio a cada 2min de corrida
+      const cycle = 0.5 + 0.5 * Math.sin(raceClock * 0.045 + w.phase);
+      const rainTarget = k * clamp((cycle - 0.62) * 2.6, 0, 1) * (w.rainBase * 3.2);
+      w.rain = lerp(w.rain, clamp(rainTarget, 0, 0.85), Math.min(1, dt * 0.25));
+      w.humidity = clamp(w.humidity + (w.rain * 0.35 - 0.012) * dt * 0.12, 0.22, 0.96);
+      w.temp = lerp(w.temp, (CLIMATE[map] || CLIMATE.cidade).temp - w.rain * 4.5 + Math.sin((w.hour - 9) / 24 * 6.283) * 2.2, Math.min(1, dt * 0.05));
+      w.cloudCover = clamp(0.25 + w.humidity * 0.55 + w.rain * 0.45 + Math.sin(raceClock * 0.03 + w.phase) * 0.12, 0.12, 1);
+    } else { w.rain = 0; }
+    // luz do dia pela hora (neon fica noite; os demais variam sem escurecer demais)
+    const sunCurve = Math.sin((w.hour - 6) / 12 * Math.PI);
+    w.daylight = map === 'neon' ? 0.18 : clamp(0.55 + sunCurve * 0.55, 0.45, 1.08);
+    w.wet = clamp(theme.wet + w.rain * 0.75 + Math.max(0, w.humidity - 0.72) * 0.5, 0, 1);
+    return w;
+  }
+  function sunDirFor(map, theme) {
+    const base = new THREE.Vector3(...theme.sunDir).normalize();
+    if (!weather || preset().weather === 0 || map === 'neon') return base;
+    const ang = (weather.hour - 12) * 0.055; // sol anda devagar pelo céu
+    const cos = Math.cos(ang), sin = Math.sin(ang);
+    return new THREE.Vector3(base.x * cos - base.z * sin, Math.max(0.28, base.y - Math.abs(weather.hour - 12.5) * 0.018), base.x * sin + base.z * cos).normalize();
+  }
+  // Exposição adaptativa (pupila): clareia dentro do túnel, fecha rápido ao
+  // sair pra luz e reabre devagar; chuva/nuvem escurecem, sol forte fecha.
+  function stepExposure(dt, map, theme, lapPos) {
+    const w = weather || initWeather(map);
+    const inTunnel = map === 'monaco' && lapPos >= 1752 && lapPos <= 2072;
+    if (inTunnel) tunnelExitAt = raceClock;
+    const justExited = map === 'monaco' && !inTunnel && raceClock - tunnelExitAt < 1.6 && tunnelExitAt > 0;
+    let target = theme.exposure * (0.92 + w.daylight * 0.10) * (1 - w.rain * 0.10) * (1 - w.cloudCover * 0.05);
+    if (inTunnel) target = theme.exposure * 1.34;          // pupila abre no escuro
+    else if (justExited) target = theme.exposure * 0.68;   // ofuscamento na saída
+    exposureTarget = target;
+    const rate = target < exposureCur ? 3.2 : 1.15;        // fecha rápido, abre devagar
+    exposureCur = lerp(exposureCur, target, Math.min(1, dt * rate));
+    if (renderer) renderer.toneMappingExposure = exposureCur;
+    return { inTunnel, justExited };
   }
 
   // ---------- mundo ----------
@@ -535,6 +690,7 @@
     const map = state.map, theme = THEMES[map] || THEMES.cidade;
     if (scene) { scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); } }); }
     scene = new THREE.Scene();
+    initWeather(map);
     scene.fog = new THREE.Fog(theme.fog, theme.fogNear, theme.fogFar * preset().fogFar);
     envMap = makeEnvMap(map);
     glowTex = radialTex('rgba(255,240,200,1)', 'rgba(255,240,200,0)');
@@ -594,6 +750,7 @@
       map: asphaltTex(map), roughness: lerp(0.62, 0.20, theme.wet), metalness: 0.28,
       envMap, envMapIntensity: lerp(0.85, 1.9, theme.wet) * preset().env,
     });
+    roadMatRef = roadMat;
     scene.add(ribbon(state, -ROAD_HALF, ROAD_HALF, 0, roadMat, 24));
     const walkMat = new THREE.MeshStandardMaterial({ map: sidewalkTex(map), roughness: 0.75, metalness: 0.08, envMap, envMapIntensity: 0.55 * preset().env });
     walkMat.map.repeat.set(1, 1);
@@ -613,10 +770,12 @@
       const sandMat = new THREE.MeshStandardMaterial({ color: map === 'costa' ? 0xf2ddae : map === 'canberra' ? 0x7fae56 : 0x9aa0a8, roughness: 1 });
       scene.add(ribbon(state, ROAD_HALF + 3.4, ROAD_HALF + 26, -0.04, sandMat, 26));
       const seaMat = new THREE.MeshStandardMaterial({ color: map === 'canberra' ? 0x2a7ab8 : 0x0d7fc4, roughness: 0.06, metalness: 0.45, envMap, envMapIntensity: 2.1 });
+      seaMatRef = seaMat;
       const sea = ribbon(state, ROAD_HALF + 26, ROAD_HALF + 320, -0.55, seaMat, 60);
       sea.receiveShadow = false;
       scene.add(sea);
     } else {
+      seaMatRef = null;
       scene.add(ribbon(state, ROAD_HALF + 3.4, 190, -0.06, groundMat, 26));
     }
     // linha de largada/chegada quadriculada no chão
@@ -636,20 +795,32 @@
 
     // nuvens + montanhas + estrelas (seguem o jogador)
     cloudGroup = new THREE.Group();
+    cloudLayer2 = new THREE.Group();
     const cTex = cloudTex();
-    for (let i = 0; i < preset().clouds; i++) {
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: cTex, transparent: true, depthWrite: false, fog: false,
-        opacity: map === 'neon' ? 0.16 : 0.5 + hash(i * 7) * 0.4,
-        color: map === 'neon' ? 0x5a5f9e : 0xffffff,
-      }));
-      const ang = hash(i * 13) * Math.PI * 2, rad = 380 + hash(i * 29) * 320;
-      sp.position.set(Math.cos(ang) * rad, 90 + hash(i * 17) * 130, Math.sin(ang) * rad);
-      const sc = 150 + hash(i * 3) * 190;
-      sp.scale.set(sc, sc * 0.42, 1);
-      cloudGroup.add(sp);
+    const cloudLayers = preset().weather > 0 ? 2 : 1; // Básico: 1 camada leve
+    for (let layer = 0; layer < cloudLayers; layer++) {
+      const group = layer === 0 ? cloudGroup : cloudLayer2;
+      const count = Math.round(preset().clouds * (layer === 0 ? 0.62 : 0.38));
+      for (let i = 0; i < count; i++) {
+        // cada nuvem = aglomerado de sprites (volume aproximado, v10.0)
+        const ang = hash(i * 13 + layer * 71) * Math.PI * 2, rad = 340 + hash(i * 29 + layer) * 340;
+        const cx = Math.cos(ang) * rad, cy = (layer === 0 ? 95 : 150) + hash(i * 17) * 110, cz = Math.sin(ang) * rad;
+        const puffs = preset().weather > 0 ? 3 : 1;
+        for (let j = 0; j < puffs; j++) {
+          const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+            map: cTex, transparent: true, depthWrite: false, fog: false,
+            opacity: map === 'neon' ? 0.14 : (0.34 + hash(i * 7 + j) * 0.34) * (layer === 0 ? 1 : 0.72),
+            color: map === 'neon' ? 0x5a5f9e : layer === 0 ? 0xffffff : 0xdfe9f4,
+          }));
+          sp.position.set(cx + (hash(i * 31 + j * 7) - 0.5) * 90, cy + (hash(i * 19 + j) - 0.5) * 26, cz + (hash(i * 23 + j * 3) - 0.5) * 90);
+          const sc = (120 + hash(i * 3 + j) * 170) * (layer === 0 ? 1 : 1.35);
+          sp.scale.set(sc, sc * 0.42, 1);
+          sp.userData.baseOpacity = sp.material.opacity;
+          group.add(sp);
+        }
+      }
+      scene.add(group);
     }
-    scene.add(cloudGroup);
     mountainGroup = new THREE.Group();
     const mMat = new THREE.MeshBasicMaterial({ color: ({ costa: 0x5d9e6e, canberra: 0x5d9e6e, mossoro: 0xb09a72, barcelona: 0x7d94a8, monaco: 0x6e8aa0, neon: 0x1c1c48 })[map] || 0x7d94b8, fog: true });
     for (let i = 0; i < 16; i++) {
@@ -684,6 +855,7 @@
       blending: THREE.AdditiveBlending, opacity: map === 'neon' ? 0.5 : 0.98,
       color: map === 'neon' ? 0xcdd8ff : 0xfff0c0,
     }));
+    sunSprite.userData.baseOpacity = sunSprite.material.opacity;
     sunSprite.scale.set(460, 460, 1);
     scene.add(sunSprite);
 
@@ -1330,6 +1502,33 @@
   function buildParticles() {
     sparkPts = makePoints(700, 0.30, THREE.AdditiveBlending, 0.95);
     smokePts = makePoints(420, 1.15, THREE.NormalBlending, 0.34);
+    // chuva dinâmica (v10.0): gotas caindo ao redor do jogador
+    rainPts = makePoints(650, 0.16, THREE.NormalBlending, 0.55);
+    rainPts.visible = false;
+  }
+  function updateRain(dt, pf, speedMs) {
+    if (!rainPts) return;
+    const w = weather;
+    const on = !!(w && w.rain > 0.04 && preset().weather > 0);
+    rainPts.visible = on;
+    if (!on) return;
+    const u = rainPts.userData, pos = rainPts.geometry.attributes.position.array, col = rainPts.geometry.attributes.color.array;
+    const active = Math.floor(u.n * clamp(w.rain, 0, 1) * preset().particle);
+    for (let i = 0; i < u.n; i++) {
+      if (i >= active) { pos[i * 3 + 1] = -999; continue; }
+      if (u.life[i] <= 0 || pos[i * 3 + 1] < pf.y - 1) {
+        pos[i * 3] = pf.x + (Math.random() - 0.5) * 90;
+        pos[i * 3 + 1] = pf.y + 16 + Math.random() * 22;
+        pos[i * 3 + 2] = pf.z + (Math.random() - 0.5) * 90;
+        col.set([0.75, 0.85, 1], i * 3);
+        u.life[i] = 1;
+      }
+      pos[i * 3 + 1] -= dt * (26 + w.rain * 14);
+      pos[i * 3] -= pf.fwdX * speedMs * dt * 0.55;
+      pos[i * 3 + 2] -= pf.fwdZ * speedMs * dt * 0.55;
+    }
+    rainPts.geometry.attributes.position.needsUpdate = true;
+    rainPts.geometry.attributes.color.needsUpdate = true;
   }
   function emit(pts, x, y, z, vx, vy, vz, life, r, g, b) {
     if (preset().particle < 1 && hash(x * 3.1 + z * 1.7 + performance.now() * 0.001) > preset().particle) return;
@@ -1410,6 +1609,23 @@
       else if (frameEma < 15 && quality < 1) quality = Math.min(1, quality + 0.12);
       if (sunLight) sunLight.castShadow = preset().shadow > 0 && quality > 0.5;
     }
+
+    // v10.0: clima dinâmico + exposição adaptativa (pupila/túnel)
+    const wNow = stepWeather(dt, state.map, theme);
+    const lapPos = ((me.progress % 4200) + 4200) % 4200;
+    stepExposure(dt, state.map, theme, lapPos);
+    if (scene.fog) {
+      const fogK = preset().fogFar * (1 - wNow.humidity * 0.22 - wNow.rain * 0.30);
+      scene.fog.near = theme.fogNear * (1 - wNow.rain * 0.35);
+      scene.fog.far = theme.fogFar * Math.max(0.32, fogK);
+    }
+    if (sunLight) sunLight.intensity = theme.sunI * wNow.daylight * (1 - wNow.cloudCover * 0.28) * (1 - wNow.rain * 0.25);
+    if (hemiLight) hemiLight.intensity = theme.hemiI * (0.82 + wNow.daylight * 0.28) * (1 - wNow.rain * 0.12);
+    if (roadMatRef) { // asfalto molhado reflete mais conforme umidade/chuva
+      roadMatRef.roughness = lerp(0.66, 0.13, wNow.wet);
+      roadMatRef.envMapIntensity = lerp(0.8, 2.25, wNow.wet) * preset().env;
+    }
+    if (seaMatRef) seaMatRef.roughness = lerp(0.14, 0.04, wNow.wet);
 
     // jogador
     const myVariant = Math.max(0, state.cars.findIndex(c => c.id === state.saveCar));
@@ -1572,7 +1788,7 @@
     // partículas: spray molhado, fumaça de drift/freio, faíscas de impacto
     const speedMs = me.speed / 3.6;
     const rearX = pf.x - pf.fwdX * 2.1, rearZ = pf.z - pf.fwdZ * 2.1;
-    if (theme.wet > 0.2 && me.speed > 130 && state.racing) {
+    if ((weather ? weather.wet : theme.wet) > 0.2 && me.speed > 130 && state.racing) {
       for (let i = 0; i < 3; i++) {
         const sd = i % 2 ? 1 : -1;
         emit(smokePts,
@@ -1598,6 +1814,7 @@
       }
       state.sparkBurst = null;
     }
+    updateRain(dt, pf, speedMs);
     updatePoints(sparkPts, dt, 9.5, 0.4);
     updatePoints(smokePts, dt, -0.7, 1.6);
 
@@ -1605,10 +1822,19 @@
     const sky = scene.userData.sky;
     if (sky) sky.position.set(pf.x, pf.y, pf.z);
     if (cloudGroup) { cloudGroup.position.set(pf.x, pf.y, pf.z); cloudGroup.rotation.y += dt * 0.0022; }
+    if (cloudLayer2) { cloudLayer2.position.set(pf.x, pf.y, pf.z); cloudLayer2.rotation.y -= dt * 0.0013; }
+    for (const cg of [cloudGroup, cloudLayer2]) if (cg) for (const sp of cg.children)
+      if (sp.material && sp.userData.baseOpacity !== undefined)
+        sp.material.opacity = sp.userData.baseOpacity * (0.45 + (weather ? weather.cloudCover : 0.5) * 0.95);
+    if (stars && stars.material) stars.material.opacity = 0.9 * (1 - (weather ? weather.cloudCover : 0) * 0.75);
     if (mountainGroup) mountainGroup.position.set(pf.x, pf.y - 4, pf.z);
     if (stars) stars.position.set(pf.x, pf.y, pf.z);
-    const sunDir = new THREE.Vector3(...theme.sunDir).normalize();
-    if (sunSprite) sunSprite.position.set(pf.x + sunDir.x * 780, pf.y + sunDir.y * 780, pf.z + sunDir.z * 780);
+    const sunDir = sunDirFor(state.map, theme);
+    if (skyMat) skyMat.uniforms.sunDir.value.copy(sunDir);
+    if (sunSprite) {
+      sunSprite.position.set(pf.x + sunDir.x * 780, pf.y + sunDir.y * 780, pf.z + sunDir.z * 780);
+      sunSprite.material.opacity = (sunSprite.userData.baseOpacity || 0.98) * (weather ? clamp(weather.daylight, 0.25, 1) * (1 - weather.cloudCover * 0.55) : 1);
+    }
     if (sunLight) {
       sunLight.position.set(pf.x + sunDir.x * 150, pf.y + sunDir.y * 150, pf.z + sunDir.z * 150);
       sunLight.target.position.set(pf.x, pf.y, pf.z);
@@ -1663,6 +1889,26 @@
       camera.fov = lerp(camera.fov, targetFov, 0.08);
       camera.updateProjectionMatrix();
     }
+    // v10.0: reflexo dinâmico na corrida só no Ultra (como o PS5 Pro);
+    // ritmo/resolução adaptativos pra não derrubar o fps.
+    cubeInRace = !!(preset().cubeRace && quality > 0.5);
+    if (cubeInRace) {
+      cubeTimer -= dt;
+      const interval = quality > 0.85 ? 0.16 : 0.34;
+      if (cubeTimer <= 0) {
+        cubeTimer = interval;
+        if (updateCubeReflection(scene, pf.x, pf.y + 1.05, pf.z)) {
+          applyReflection(playerCar, cubeRT.texture);
+          if (roadMatRef) roadMatRef.envMap = cubeRT.texture; // reflexo no asfalto molhado
+          if (seaMatRef) seaMatRef.envMap = cubeRT.texture;
+        }
+      }
+    } else if (playerCar && playerCar.userData._dynRefl) {
+      applyReflection(playerCar, null);
+      if (roadMatRef) roadMatRef.envMap = envMap;
+      if (seaMatRef) seaMatRef.envMap = envMap;
+    }
+    if (playerCar) playerCar.userData._dynRefl = cubeInRace;
     renderer.render(scene, camera);
     return true;
   }
@@ -1755,13 +2001,22 @@
       showKey = key;
     }
     showPlatform.rotation.y = state.podium ? Math.sin(t * 0.22) * 0.5 + 0.65 : t * 0.30;
+    // v10.0: reflexo dinâmico no menu/showroom/pódio (CubeCamera em tempo real)
+    cubeInRace = false;
+    if (preset().cube && showCar) {
+      cubeTimer -= 1 / 60;
+      if (cubeTimer <= 0) {
+        cubeTimer = presetName === 'ultra' ? 0.05 : presetName === 'alto' ? 0.10 : 0.20;
+        if (updateCubeReflection(showScene, 0, 1.15, 0)) applyReflection(showCar.children[0], cubeRT.texture);
+      }
+    }
     if (showCar) { showCar.position.y = state.podium ? 0.02 : 0.18; const carMesh = showCar.children[0]; if (carMesh && carMesh.userData.wheels) for (const w of carMesh.userData.wheels) w.spinG.rotation.x -= 0.012; }
     const camAng = state.podium ? 0.62 : 0.78 + Math.sin(t * 0.11) * 0.16;
     const camDist = state.podium ? 11.2 : 9.8;
     camera.position.set(Math.sin(camAng) * camDist, state.podium ? 3.1 : 2.55 + Math.sin(t * 0.17) * 0.35, Math.cos(camAng) * camDist);
     camera.lookAt(0, 0.78, 0);
     if (Math.abs(camera.fov - 42) > 0.05) { camera.fov = 42; camera.updateProjectionMatrix(); }
-    renderer.toneMappingExposure = 1.14;
+    exposureCur = lerp(exposureCur, 1.14, 0.08); renderer.toneMappingExposure = exposureCur;
     renderer.render(showScene, camera);
     return true;
   }
@@ -1807,15 +2062,27 @@
       renderer.shadowMap.enabled = preset().shadow > 0;
       applySize();
     }
-    if (rebuild) { builtMap = null; showScene = null; showKey = ''; showCar = null; } // cenário/sombras do novo preset
+    if (rebuild) { builtMap = null; showScene = null; showKey = ''; showCar = null; cubeTimer = 0; } // cenário/sombras/reflexo do novo preset
+    if (!preset().cube && cubeRT) { if (cubeRT.dispose) cubeRT.dispose(); cubeRT = null; cubeCam = null; cubeRes = 0; }
   }
   function getDisplay() {
     return { resH: displayResH, preset: presetName, shadow: preset().shadow, particle: preset().particle,
       detail: preset().detail, fogFar: preset().fogFar,
+      cube: preset().cube, cubeRace: preset().cubeRace, clearcoat: preset().clearcoat, weather: preset().weather,
       width: canvasEl ? canvasEl.width : 0, height: canvasEl ? canvasEl.height : 0 };
   }
+  // Estado v10.0 pra testes/diagnóstico (reflexo, clima, exposição)
+  function getFxState() {
+    return {
+      preset: presetName, cubeRes, cubeUpdates, cubeInRace,
+      clearcoat: preset().clearcoat,
+      playerClearcoat: playerCar ? (playerCar.userData.clearcoat || 0) : null,
+      exposure: exposureCur, exposureTarget,
+      weather: weather ? { ...weather } : null,
+    };
+  }
   window.Race3D = {
-    init, setDisplay, getDisplay,
+    init, setDisplay, getDisplay, getFxState, paintMaterial, stepWeather, stepExposure, initWeather, CLIMATE,
     render,
     renderShowroom,
     resize: applySize,

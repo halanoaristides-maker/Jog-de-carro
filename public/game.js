@@ -1,4 +1,4 @@
-// Asfalto Neon Multiplayer — cliente (v9.0: 2 voltas, curvas fechadas e relevo, menu showroom, mapa-múndi de circuitos,
+// Asfalto Neon Multiplayer — cliente (v10.0: reflexos dinâmicos, pintura clearcoat, exposição adaptativa e clima dinâmico; v9.0: 2 voltas, curvas fechadas e relevo, menu showroom, mapa-múndi de circuitos,
 // HUD estilo GT, câmera de cockpit, áudio de motor por marcha; corrida 3D WebGL via race3d.js,
 // com fallback canvas pseudo-3D se o WebGL/CDN falhar; sem build)
 // Visual original desenhado por código: cidade ensolarada, costa, noite neon, HUD arcade.
@@ -22,19 +22,19 @@ const CARS = [
 const COLORS = ['#ff2e88','#00e5ff','#ffd54a','#7c4dff','#00e676','#ff5722','#ffffff','#111111','#2979ff','#e040fb','#76ff03'];
 const PRIZES = [800, 600, 450, 350, 250, 180, 120, 80];
 const MAPS = [
-  { id: 'cidade', name: 'Cidade Ensolarada', icon: '🌆🏛️', circuit: 'Circuito Avenida Aurora', place: 'Distrito Central · América do Norte fictícia', pin: [-104.99, 39.74], // lon/lat reais do pino
+  { id: 'cidade', name: 'Cidade Ensolarada', icon: '🌆🏛️', circuit: 'Circuito Avenida Aurora', place: 'Distrito Central · América do Norte fictícia', pin: [-104.99, 39.74], climate: { temp: 27, humidity: 52, label: '☀️ Ensolarado' }, // lon/lat reais do pino
     desc: 'Avenida larga de dia: prédios, palmeiras, semáforos, viadutos, arquibancadas e asfalto brilhando.' },
-  { id: 'costa', name: 'Costa Ensolarada', icon: '🏖️🌴', circuit: 'Circuito Costa do Farol', place: 'Litoral Sul · América do Sul fictícia', pin: [-56.16, -34.90],
+  { id: 'costa', name: 'Costa Ensolarada', icon: '🏖️🌴', circuit: 'Circuito Costa do Farol', place: 'Litoral Sul · América do Sul fictícia', pin: [-56.16, -34.90], climate: { temp: 29, humidity: 68, label: '🌤️ Brisa do mar' },
     desc: 'Dia de sol, mar azul, praia, palmeiras, montanhas e ponte sobre a baía.' },
-  { id: 'neon', name: 'Noite Neon', icon: '🌃💜', circuit: 'Circuito Distrito Neon', place: 'Baía Leste · Ásia fictícia', pin: [139.69, 35.69],
+  { id: 'neon', name: 'Noite Neon', icon: '🌃💜', circuit: 'Circuito Distrito Neon', place: 'Baía Leste · Ásia fictícia', pin: [139.69, 35.69], climate: { temp: 23, humidity: 78, label: '🌧️ Noite úmida' },
     desc: 'Cidade à noite: lua, estrelas, letreiros acesos e asfalto brilhando em ciano e rosa.' },
-  { id: 'mossoro', name: 'Mossoró', icon: '🌵☀️', circuit: 'Mossoró', place: 'Mossoró-RN · Brasil', pin: [-37.34, -5.19],
+  { id: 'mossoro', name: 'Mossoró', icon: '🌵☀️', circuit: 'Mossoró', place: 'Mossoró-RN · Brasil', pin: [-37.34, -5.19], climate: { temp: 36, humidity: 34, label: '☀️ Sol forte do sertão' },
     desc: 'Avenidas largas da cidade: canteiros, comércios baixos, palmeiras, vegetação de caatinga e céu forte do sertão potiguar.' },
-  { id: 'barcelona', name: 'Barcelona · Eixample', icon: '🏛️🌴', circuit: 'Circuito Eixample', place: 'Barcelona · Espanha', pin: [2.17, 41.39],
+  { id: 'barcelona', name: 'Barcelona · Eixample', icon: '🏛️🌴', circuit: 'Circuito Eixample', place: 'Barcelona · Espanha', pin: [2.17, 41.39], climate: { temp: 26, humidity: 60, label: '🌤️ Mediterrâneo' },
     desc: 'Quarteirões em grade com esquinas chanfradas, prédios clássicos, palmeiras, o Mediterrâneo ao lado e montanha ao fundo.' },
-  { id: 'monaco', name: 'Mônaco · Riviera', icon: '🛥️🏙️', circuit: 'Circuito Riviera de Mônaco', place: 'Mônaco · França · Riviera', pin: [7.42, 43.74],
+  { id: 'monaco', name: 'Mônaco · Riviera', icon: '🛥️🏙️', circuit: 'Circuito Riviera de Mônaco', place: 'Mônaco · França · Riviera', pin: [7.42, 43.74], climate: { temp: 25, humidity: 64, label: '🌤️ Riviera' },
     desc: 'Circuito urbano apertado: prédios altos colados na pista, porto com iates, barreiras, zebras e um túnel curto.' },
-  { id: 'canberra', name: 'Canberra · Lago', icon: '🦘🌳', circuit: 'Circuito Capital do Lago', place: 'Canberra · Austrália', pin: [149.13, -35.28],
+  { id: 'canberra', name: 'Canberra · Lago', icon: '🦘🌳', circuit: 'Circuito Capital do Lago', place: 'Canberra · Austrália', pin: [149.13, -35.28], climate: { temp: 22, humidity: 48, label: '🌤️ Céu amplo' },
     desc: 'Capital australiana: avenidas largas arborizadas, lago brilhante, monumentos, colinas verdes e céu amplo.' },
 ];
 const perfIndex = c => Math.round(120 + c.top * 1.05 + c.accel * 2.1 + c.power / Math.max(900, c.weight) * 260 + (c.grip - 0.9) * 180); // PP fictício
@@ -268,6 +268,7 @@ function renderMaps() {
         <div><b>8</b><small>Pilotos</small></div>
       </div>
       <p>${esc(m.desc)}</p>
+      ${m.climate ? `<div class="ccClimate">${esc(m.climate.label)} · 🌡️ ${m.climate.temp}°C · 💧 umidade ${m.climate.humidity}% <small>(clima dinâmico na corrida: hora, nuvens, névoa e chuva leve mudam a luz e o asfalto)</small></div>` : ''}
       <div class="ccNav"><button id="mapPrev" aria-label="Circuito anterior">‹</button><span>${MAPS.indexOf(m) + 1} / ${MAPS.length}</span><button id="mapNext" aria-label="Próximo circuito">›</button></div>
       <button id="mapRaceBtn" ${canRace ? '' : 'disabled'}>${roomCode ? (isHost ? '🏁 INICIAR NESTE CIRCUITO' : 'Aguardando o dono iniciar…') : '🏁 CORRER OFFLINE AQUI'}</button>`;
     const stepMap = d => { const i = MAPS.findIndex(x => x.id === currentMap); selectMap(MAPS[(i + d + MAPS.length) % MAPS.length].id); };
@@ -3297,7 +3298,10 @@ function applyDisplaySettings() {
     const d = (window.Race3D && Race3D.getDisplay) ? Race3D.getDisplay() : null;
     const w = d && d.width ? d.width : canvas.width, h = d && d.height ? d.height : canvas.height;
     el.textContent = `✅ Aplicado agora: ${w}×${h} (${RESOLUTIONS.find(r => r.h === save.settings.resolution)?.label || save.settings.resolution + 'p'}) · Gráficos ${PRESET_LABELS[save.settings.preset]}` +
-      (d ? ` · sombras ${d.shadow || 'desligadas'} · partículas ×${d.particle}` : '');
+      (d ? ` · sombras ${d.shadow || 'desligadas'} · partículas ×${d.particle}` +
+        (d.cube ? ` · reflexo dinâmico ${d.cube}px${d.cubeRace ? ' na corrida' : ' no menu'}` : ' · sem reflexo dinâmico') +
+        (d.clearcoat ? ` · pintura clearcoat` : '') +
+        (d.weather ? ` · clima dinâmico` : ' · clima fixo') : '');
   }
 }
 let pendingResolution = null;
