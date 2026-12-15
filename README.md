@@ -2,6 +2,21 @@
 
 Jogo de corrida arcade com **dois modos**: **🤖 Offline** contra 7 bots (sem internet, dificuldade Fácil/Normal/Difícil) e **🌐 Multiplayer** de verdade — você cria uma sala, manda o código pros amigos, e todo mundo corre junto de qualquer celular ou computador, com chat em grupo, chat individual (DM), garagem, troca de cor e moedas por posição.
 
+## Versão 7.0 — configurações, níveis/XP, amigos por código e carros distintos
+
+- **⚙️ Configurações** no canto superior da tela inicial: nome do piloto, nível/XP, código de jogador, HUD da corrida (Completo GT / Minimalista / Sem HUD), **resolução de 144p até Full HD+** (pede confirmação e aplica na hora) e **preset gráfico** (Básico/Médio/Alto/Ultra: sombras, partículas, densidade do cenário, distância de desenho). Tudo salvo no aparelho.
+- **Níveis por XP**: cada corrida dá XP por posição (dificuldade e online pesam mais), barra de progresso na barra superior e nas configurações, nível no pódio e **bônus em moedas ao subir de nível**.
+- **Login Google/Facebook (preparado, ainda NÃO ativo)**: a interface e a arquitetura estão prontas, mas login de verdade exige aplicativos de desenvolvedor do Halano + banco de dados — sem isso, nenhum login é fingido. Enquanto isso, o progresso fica salvo no aparelho e dá pra **exportar/importar por código de backup** nas configurações. Passo a passo pra ativar:
+  1. **Google**: criar projeto no Google Cloud Console → ativar a tela de consentimento OAuth → criar credencial OAuth 2.0 (Web) com o domínio do jogo → guardar Client ID/Secret.
+  2. **Facebook**: criar app no Meta for Developers → adicionar "Login do Facebook" → configurar o domínio/URLs de redirecionamento → guardar App ID/Secret.
+  3. **Banco de dados**: adicionar um banco persistente ao servidor (ex.: Postgres no Render ou serviço equivalente) pra guardar conta, progresso, amigos e XP por usuário.
+  4. **Servidor**: rotas de login (OAuth), sessão e sincronização do save; as credenciais entram como variáveis de ambiente no Render, nunca no código.
+- **Código de jogador (AN-XXXXXX)**: cada jogador tem o seu, salvo no aparelho. Dá pra **adicionar amigo pelo código**, ver **quem está online**, **convidar amigo online pra corrida** (o convite aparece na tela dele; aceitar entra na sala) e **chat privado** com amigo. Presença/pedidos/convites vivem na memória do servidor: se ele reiniciar, zeram — a lista de amigos fica salva no aparelho de cada um (banco entra junto com o login).
+- **13 carros realmente distintos**: silhueta, largura/altura, rodas, lanternas (barra/dividida/total/redondas), escapamentos e detalhes próprios por modelo, na garagem (cada um na sua cor), no 3D, no showroom e no pódio. Logo abaixo do carro selecionado ficam cor, faixa, **aerofólio (Sem/Baixo/Normal/GT alto)** e **rodas (Cromo/Preta/Colorida/Dourada)**, com prévia imediata.
+- **Cenário mais detalhado ao redor da pista**: cercas vivas, bancos, toldos de lojas e segunda fileira de prédios na cidade/neon; faróis e guarda-sóis na costa — sempre fora do asfalto (auditoria de folga mantida).
+- **Travamento com áudio corrigido**: no máximo 2 loops de motor decodificando por vez (os outros pausam), vento/drift/freio só quando soam, volumes quantizados, atualizações ~7x/s e síntese com metade das automações.
+- **Frame pós-chegada corrigido**: ao cruzar a linha, o carro desacelera com a câmera seguindo (sem frame congelado) e o pódio entra com transição suave na interface atual.
+
 ## Versão 6.0 — bugs corrigidos, 13 carros, física avançada e motor em arquivo
 
 - **Detalhes no meio da pista (corrigido na causa)**: no 3D, prédios e arquibancadas tinham largura/profundidade trocadas em relação à rotação e invadiam o asfalto; copas de árvores/frondes, letreiros, postes, semáforos, chevrons e pilares de viaduto foram recuados, e as faixas de reflexo desenhadas no asfalto foram removidas. No fallback 2D: zebra direita com largura errada, chevrons projetados dentro da pista, reflexos no meio do asfalto e escala lateral da projeção — tudo corrigido. Só obstáculos e nitro (intencionais) ficam na pista.

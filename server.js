@@ -44,6 +44,11 @@ const server = http.createServer((req, res) => {
 
 const wss = new WebSocketServer({ server });
 const rooms = new Map(); // code -> { code, players: Map(id->player), racing, startedAt, finished: [] }
+const clientsByCode = new Map(); // playerCode (AN-XXXXXX) -> conexão (presença/amigos/convites/DM)
+// v7.0: presença, amigos por código, convite e DM privada. Tudo em memória:
+// se o servidor reiniciar, presença e pedidos pendentes zeram (a lista de
+// amigos fica salva no aparelho de cada jogador). Banco de dados entra junto
+// com o login Google/Facebook de verdade (ver README).
 let nextId = 1;
 
 const RACE_LENGTH = 4200; // metros
@@ -79,7 +84,7 @@ function raceState(room) {
 }
 
 wss.on('connection', (ws) => {
-  const me = { id: nextId++, ws, name: 'Piloto', room: null, host: false, car: 'vetor', color: '#ff2e88', ready: false, progress: 0, speed: 0, lane: 0, finished: false, place: null };
+  const me = { id: nextId++, ws, name: 'Piloto', room: null, host: false, car: 'vetor', color: '#ff2e88', ready: false, progress: 0, speed: 0, lane: 0, finished: false, place: null, playerCode: null, level: 1, watch: new Set() };
   send(ws, { type: 'welcome', id: me.id });
 
   ws.on('message', (raw) => {
@@ -107,6 +112,59 @@ wss.on('connection', (ws) => {
       send(ws, { type: 'joined', code: room.code, id: me.id, host: me.host, raceLength: RACE_LENGTH, map: room.map || 'cidade' });
       broadcast(room, lobbyState(room));
       broadcast(room, { type: 'system', text: `${me.name} entrou na sala.` }, me.id);
+      return;
+    }
+
+    // ----- v7.0 social: presença / amigos por código / convite / DM -----
+    const CODE_RE = /^AN-[A-Z0-9]{6}$/;
+    const presenceOf = code => {
+      const c = clientsByCode.get(code);
+      return { code, online: !!c, name: c ? c.name : null, level: c ? c.level : null, inRoom: !!(c && c.room) };
+    };
+    const notifyWatchers = () => {
+      if (!me.playerCode) return;
+      for (const c of clientsByCode.values())
+        if (c !== me && c.watch.has(me.playerCode)) send(c.ws, { type: 'presence_update', player: presenceOf(me.playerCode) });
+    };
+    if (msg.type === 'hello') {
+      const code = clean(msg.playerCode, 12).toUpperCase();
+      if (CODE_RE.test(code)) {
+        me.playerCode = code;
+        me.name = clean(msg.name, 20) || me.name;
+        me.level = Math.max(1, Math.min(999, +msg.level || 1));
+        clientsByCode.set(code, me);
+      }
+      me.watch = new Set((Array.isArray(msg.watch) ? msg.watch : []).map(c => clean(c, 12).toUpperCase()).filter(c => CODE_RE.test(c)));
+      send(ws, { type: 'presence', players: [...me.watch].map(presenceOf) });
+      notifyWatchers();
+      return;
+    }
+    if (msg.type === 'presence_query') {
+      const codes = (Array.isArray(msg.codes) ? msg.codes : []).map(c => clean(c, 12).toUpperCase()).filter(c => CODE_RE.test(c));
+      for (const c of codes) me.watch.add(c);
+      send(ws, { type: 'presence', players: codes.map(presenceOf) });
+      return;
+    }
+    if (msg.type === 'friend_request' || msg.type === 'friend_accept' || msg.type === 'race_invite' || msg.type === 'dm_code') {
+      const toCode = clean(msg.toCode, 12).toUpperCase();
+      if (!me.playerCode) return send(ws, { type: 'error', message: 'Entre no jogo de novo pra usar amigos por código.' });
+      if (toCode === me.playerCode) return send(ws, { type: 'error', message: 'Esse é o seu próprio código. 😄' });
+      const target = clientsByCode.get(toCode);
+      if (!target) return send(ws, { type: 'error', message: 'Jogador offline ou código não encontrado. Peça pra ele abrir o jogo e conferir o código.' });
+      if (msg.type === 'friend_request') send(target.ws, { type: 'friend_request', fromCode: me.playerCode, fromName: me.name, level: me.level });
+      else if (msg.type === 'friend_accept') {
+        send(target.ws, { type: 'friend_accepted', fromCode: me.playerCode, fromName: me.name, level: me.level });
+        send(ws, { type: 'friend_accepted', fromCode: target.playerCode, fromName: target.name, level: target.level });
+      } else if (msg.type === 'race_invite') {
+        const roomCode = clean(msg.roomCode, 10).toUpperCase();
+        if (!rooms.has(roomCode)) return send(ws, { type: 'error', message: 'Crie uma sala antes de convidar.' });
+        send(target.ws, { type: 'race_invite', fromCode: me.playerCode, fromName: me.name, roomCode });
+        send(ws, { type: 'system', text: `📨 Convite enviado para ${target.name}.` });
+      } else {
+        const text = clean(msg.text, 300); if (!text) return;
+        send(target.ws, { type: 'dm_code', fromCode: me.playerCode, fromName: me.name, text, at: Date.now() });
+        send(ws, { type: 'dm_code', fromCode: me.playerCode, fromName: me.name, toCode, text, at: Date.now(), mine: true });
+      }
       return;
     }
 
@@ -162,7 +220,14 @@ wss.on('connection', (ws) => {
     }
   });
 
-  ws.on('close', () => leaveRoom(me));
+  ws.on('close', () => {
+    leaveRoom(me);
+    if (me.playerCode && clientsByCode.get(me.playerCode) === me) {
+      clientsByCode.delete(me.playerCode);
+      for (const c of clientsByCode.values())
+        if (c.watch.has(me.playerCode)) send(c.ws, { type: 'presence_update', player: { code: me.playerCode, online: false, name: me.name, level: me.level, inRoom: false } });
+    }
+  });
 
   function leaveRoom(p) {
     const room = p.room; if (!room) return;
