@@ -1,10 +1,14 @@
-// Asfalto Neon 12.0 — renderizador 3D + showroom/pódio do menu (WebGL/Three.js).
-// v12.0: direção fotorrealista/natural — grade de cor fiel (sem saturação
-// quente da v11), luz de câmera (ACES + exposição calibrada), materiais com
-// textura (asfalto granulado, concreto com juntas, fachadas com sujeira),
-// carros detalhados e motion blur discreto. Mantém reflexos dinâmicos via
-// CubeCamera, pintura clearcoat, pupila adaptativa e clima dinâmico da v10,
-// e a gameplay arcade da v11 (que vive no game.js).
+// Asfalto Neon 13.0 — renderizador 3D + showroom/pódio do menu (WebGL/Three.js).
+// v13.0 FASE 1 "gráficos de verdade": texturas PBR procedurais em alta
+// resolução (cor + normal + rugosidade gerados por código, cacheados),
+// carros com carroceria curva e muito mais detalhe, trânsito variado
+// (hatch/sedã/SUV/picape/ônibus/caminhão), pós-processamento de cinema com
+// shader próprio (bloom seletivo, vinheta, grão, aberração cromática,
+// FXAA/MSAA, profundidade de campo leve no showroom), cenário mais denso
+// (fios, pontos de ônibus, copas em camadas) e mar com normal animado e
+// brilho do sol. Mantém a grade natural da v12, reflexos dinâmicos via
+// CubeCamera, pintura clearcoat, pupila adaptativa, clima dinâmico e a
+// gameplay arcade (que vive no game.js). Sem nenhum asset de terceiros.
 // Arte e modelos 100% originais e procedurais (texturas e geometria geradas
 // por código). Se o Three.js (CDN) ou o WebGL falharem, `supported` fica
 // false e o game.js mantém o renderizador canvas 2D — menu, multiplayer,
@@ -31,10 +35,13 @@
     // cube: resolução do reflexo dinâmico (CubeCamera); cubeRace: também na
     // corrida (só Ultra, como o PS5 Pro); clearcoat: verniz da pintura;
     // weather: clima dinâmico/chuva/nuvens em camadas.
-    basico: { shadow: 0,    particle: 0.30, detail: 0.45, fogFar: 0.55, env: 0.45, clouds: 8,  cube: 0,   cubeRace: false, clearcoat: 0,    weather: 0 },
-    medio:  { shadow: 1024, particle: 0.60, detail: 0.70, fogFar: 0.78, env: 0.80, clouds: 18, cube: 64,  cubeRace: false, clearcoat: 0.65, weather: 0.55 },
-    alto:   { shadow: 2048, particle: 1.00, detail: 1.00, fogFar: 1.00, env: 1.15, clouds: 30, cube: 128, cubeRace: false, clearcoat: 0.9,  weather: 0.85 },
-    ultra:  { shadow: 4096, particle: 1.45, detail: 1.30, fogFar: 1.18, env: 1.45, clouds: 44, cube: 128, cubeRace: true,  clearcoat: 1,    weather: 1 },
+    // v13.0: tex = resolução das texturas PBR geradas; post = força do
+    // pós-processamento de cinema (0 desliga no Básico); msaa = amostras
+    // do alvo de renderização (WebGL2) nos presets altos.
+    basico: { shadow: 0,    particle: 0.30, detail: 0.45, fogFar: 0.55, env: 0.45, clouds: 8,  cube: 0,   cubeRace: false, clearcoat: 0,    weather: 0,    tex: 512,  post: 0,    msaa: 0 },
+    medio:  { shadow: 1024, particle: 0.60, detail: 0.70, fogFar: 0.78, env: 0.80, clouds: 18, cube: 64,  cubeRace: false, clearcoat: 0.65, weather: 0.55, tex: 1024, post: 0.45, msaa: 0 },
+    alto:   { shadow: 2048, particle: 1.00, detail: 1.00, fogFar: 1.00, env: 1.15, clouds: 30, cube: 128, cubeRace: false, clearcoat: 0.9,  weather: 0.85, tex: 1024, post: 0.75, msaa: 2 },
+    ultra:  { shadow: 4096, particle: 1.45, detail: 1.30, fogFar: 1.18, env: 1.45, clouds: 44, cube: 128, cubeRace: true,  clearcoat: 1,    weather: 1,    tex: 2048, post: 1,    msaa: 4 },
   };
   const preset = () => PRESETS[presetName] || PRESETS.alto;
   // v12.0 grade natural de câmera: cores fiéis, contraste suave, brancos
@@ -46,6 +53,8 @@
   // v10.0: reflexo dinâmico (CubeCamera) + clima/exposição adaptativa
   let cubeCam = null, cubeRT = null, cubeRes = 0, cubeTimer = 0, cubeUpdates = 0, cubeInRace = false;
   let weather = null, exposureCur = 1.0, exposureTarget = 1.0, tunnelExitAt = -99, raceClock = 0;
+  // v13.0 pós-processamento de cinema (shader próprio)
+  let postRT = null, postScene = null, postCam = null, postMat = null, postActive = false, postFrames = 0;
   let viaducts = [], trafficLights = [], finishGantry = null, startGantry = null;
   let playerCar = null, playerKey = '';
   const rivalCars = new Map();        // id -> {group, key, label, labelName, wheels[]}
@@ -61,7 +70,7 @@
     draw(c.getContext('2d'), w, h);
     const t = new THREE.CanvasTexture(c);
     t.encoding = THREE.sRGBEncoding;
-    t.anisotropy = 4;
+    t.anisotropy = maxAniso(); // v13: anisotropia máxima do aparelho (textura nítida em ângulo rasante)
     if (opts && opts.repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; }
     return t;
   }
@@ -72,10 +81,199 @@
       g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 2.4, 1 + Math.random() * 2.4);
     }
   }
-  function asphaltTex(map) {
-    return makeTex(512, 512, (g, w, h) => {
-      const base = ({ neon: '#23242c', costa: '#3a3d40', mossoro: '#3b3835', barcelona: '#36393c', monaco: '#313336', canberra: '#383b3a' })[map] || '#35383b'; // v12 cinza natural de asfalto
+  function maxAniso() {
+    try {
+      if (renderer && renderer.capabilities && renderer.capabilities.getMaxAnisotropy)
+        return Math.min(16, renderer.capabilities.getMaxAnisotropy());
+    } catch (e) { /* sem WebGL ainda */ }
+    return 8;
+  }
+  // ---------- v13.0 texturas PBR procedurais em alta resolução ----------
+  // Cada material ganha cor + normal + rugosidade gerados por código em
+  // canvas (1024 no Médio/Alto, 2048 no Ultra, 512 no Básico leve), uma vez
+  // só e cacheados entre corridas/trocas de mapa. O normal nasce de um mapa
+  // de altura derivado do desenho (agregado, trincas, juntas, janelas
+  // recuadas) via Sobel; a rugosidade varia com o material (óleo/vidro lisos,
+  // concreto/terra ásperos). Nenhum asset de terceiros.
+  const pbrCache = new Map();
+  function seededRng(seed) {
+    let a = (seed * 2654435761) >>> 0 || 1;
+    return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  }
+  function heightToNormal(srcCanvas, strength) {
+    const maxSide = 1024; // normal em até 1024: detalhe de sobra sem travar o iPhone
+    const scale = Math.min(1, maxSide / Math.max(srcCanvas.width, srcCanvas.height));
+    const w = Math.max(2, Math.round(srcCanvas.width * scale)), h = Math.max(2, Math.round(srcCanvas.height * scale));
+    const hc = document.createElement('canvas'); hc.width = w; hc.height = h;
+    const hg = hc.getContext('2d'); hg.drawImage(srcCanvas, 0, 0, w, h);
+    const src = hg.getImageData(0, 0, w, h).data;
+    const out = document.createElement('canvas'); out.width = w; out.height = h;
+    const og = out.getContext('2d'); const img = og.createImageData(w, h); const dst = img.data;
+    const lumArr = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++)
+      lumArr[i] = (src[i * 4] * 0.299 + src[i * 4 + 1] * 0.587 + src[i * 4 + 2] * 0.114) / 255;
+    for (let y = 0; y < h; y++) {
+      const yUp = ((y + 1) % h) * w, yDn = ((y + h - 1) % h) * w, yRow = y * w;
+      for (let x = 0; x < w; x++) {
+      const dx = (lumArr[yRow + ((x + 1) % w)] - lumArr[yRow + ((x + w - 1) % w)]) * strength;
+      const dy = (lumArr[yUp + x] - lumArr[yDn + x]) * strength;
+      const inv = 1 / Math.sqrt(dx * dx + dy * dy + 1);
+      const i = (y * w + x) * 4;
+      dst[i] = (-dx * inv * 0.5 + 0.5) * 255;
+      dst[i + 1] = (dy * inv * 0.5 + 0.5) * 255;
+      dst[i + 2] = inv * 255;
+      dst[i + 3] = 255;
+      }
+    }
+    og.putImageData(img, 0, 0);
+    return out;
+  }
+  function roughnessCanvas(srcCanvas, base, spread, glassSmooth) {
+    const maxSide = 512;
+    const scale = Math.min(1, maxSide / Math.max(srcCanvas.width, srcCanvas.height));
+    const w = Math.max(2, Math.round(srcCanvas.width * scale)), h = Math.max(2, Math.round(srcCanvas.height * scale));
+    const sc = document.createElement('canvas'); sc.width = w; sc.height = h;
+    const sg = sc.getContext('2d'); sg.drawImage(srcCanvas, 0, 0, w, h);
+    const src = sg.getImageData(0, 0, w, h).data;
+    const out = document.createElement('canvas'); out.width = w; out.height = h;
+    const og = out.getContext('2d'); const img = og.createImageData(w, h); const dst = img.data;
+    for (let i = 0; i < w * h; i++) {
+      const r = src[i * 4], g = src[i * 4 + 1], b = src[i * 4 + 2];
+      const lum = (r * 0.299 + g * 0.587 + b * 0.114) / 255;
+      let rough = base + (0.5 - lum) * spread;               // mancha escura/óleo = mais liso
+      if (glassSmooth && b > r + 18 && lum > 0.32) rough *= 0.35; // vidro da fachada reflete
+      const v = clamp(rough, 0.05, 1) * 255;
+      dst[i * 4] = dst[i * 4 + 1] = dst[i * 4 + 2] = v; dst[i * 4 + 3] = 255;
+    }
+    og.putImageData(img, 0, 0);
+    // granulação fina por cima pra não ficar chapado
+    og.globalAlpha = 0.16;
+    for (let i = 0; i < w * h / 90; i++) {
+      const v = 90 + Math.floor(Math.random() * 140);
+      og.fillStyle = `rgb(${v},${v},${v})`;
+      og.fillRect(Math.random() * w, Math.random() * h, 1.6, 1.6);
+    }
+    og.globalAlpha = 1;
+    return out;
+  }
+  function canvasTexture(canvas, srgb, repeat) {
+    const t = new THREE.CanvasTexture(canvas);
+    t.encoding = srgb ? THREE.sRGBEncoding : THREE.LinearEncoding;
+    t.anisotropy = maxAniso();
+    if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.userData.cached = true; // cache PBR não é descartado na troca de mapa
+    return t;
+  }
+  // kind: asphalt|sidewalk|ground|facade|roof|rock — devolve o conjunto PBR
+  function pbrSet(kind, map, variant) {
+    const size = preset().tex || 1024;
+    const key = kind + '|' + map + '|' + (variant || 0) + '|' + size;
+    if (pbrCache.has(key)) return pbrCache.get(key);
+    let colorTex;
+    if (kind === 'asphalt') colorTex = asphaltTex(map, size, variant || 0);
+    else if (kind === 'sidewalk') colorTex = sidewalkTex(map, size);
+    else if (kind === 'ground') colorTex = groundTex(map, size);
+    else if (kind === 'facade') colorTex = buildingTex(map, variant || 0, size);
+    else if (kind === 'roof') colorTex = roofTex(map, Math.min(size, 1024));
+    else colorTex = rockTex(map, Math.min(size, 1024));
+    const src = colorTex.image;
+    const conf = {
+      asphalt: { strength: 2.6, rough: 0.88, spread: 0.34 },
+      sidewalk: { strength: 2.0, rough: 0.94, spread: 0.18 },
+      ground: { strength: 3.0, rough: 0.98, spread: 0.10 },
+      facade: { strength: 1.7, rough: 0.90, spread: 0.22, glass: true },
+      roof: { strength: 2.4, rough: 0.95, spread: 0.16 },
+      rock: { strength: 3.6, rough: 0.96, spread: 0.14 },
+    }[kind] || { strength: 2, rough: 0.9, spread: 0.2 };
+    const repeat = kind !== 'facade';
+    const set = {
+      map: colorTex,
+      normalMap: canvasTexture(heightToNormal(src, conf.strength), false, repeat),
+      roughnessMap: canvasTexture(roughnessCanvas(src, conf.rough, conf.spread, conf.glass), false, repeat),
+      size, kind,
+    };
+    set.map.userData.cached = true;
+    if (repeat) set.map.wrapS = set.map.wrapT = THREE.RepeatWrapping;
+    pbrCache.set(key, set);
+    while (pbrCache.size > 110) { // teto de memória: sai o conjunto mais antigo
+      const oldKey = pbrCache.keys().next().value;
+      if (oldKey === key) break;
+      const old = pbrCache.get(oldKey); pbrCache.delete(oldKey);
+      for (const t of [old.map, old.normalMap, old.roughnessMap]) if (t && t.dispose) t.dispose();
+    }
+    return set;
+  }
+  function roofTex(map, size) {
+    return makeTex(size, size, (g, w, h) => {
+      const S = w / 256;
+      g.fillStyle = map === 'neon' ? '#24262e' : '#5d5a55'; g.fillRect(0, 0, w, h);
+      noiseOver(g, w, h, Math.round(4200 * S), 0.13, true);
+      g.strokeStyle = 'rgba(0,0,0,.42)'; g.lineWidth = 2.4 * S; // mantas/juntas do telhado
+      const step = w / 6;
+      for (let i = 0; i <= 6; i++) {
+        g.beginPath(); g.moveTo(i * step, 0); g.lineTo(i * step, h); g.stroke();
+        g.beginPath(); g.moveTo(0, i * step); g.lineTo(w, i * step); g.stroke();
+      }
+      for (let i = 0; i < 9; i++) { // poças secas/sujeira
+        const ox = Math.random() * w, oy = Math.random() * h, orad = (16 + Math.random() * 44) * S;
+        const og = g.createRadialGradient(ox, oy, 2, ox, oy, orad);
+        og.addColorStop(0, 'rgba(30,30,28,.30)'); og.addColorStop(1, 'rgba(30,30,28,0)');
+        g.fillStyle = og; g.beginPath(); g.arc(ox, oy, orad, 0, 7); g.fill();
+      }
+    }, { repeat: true });
+  }
+  function rockTex(map, size) {
+    return makeTex(size, size, (g, w, h) => {
+      const S = w / 256;
+      g.fillStyle = map === 'mossoro' ? '#8a7a5e' : map === 'neon' ? '#2c3038' : '#6d7d84'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 130; i++) { // facetas de rocha
+        const x = Math.random() * w, y = Math.random() * h, r = (14 + Math.random() * 52) * S;
+        const v = Math.random();
+        g.fillStyle = v > 0.5 ? `rgba(255,255,255,${0.05 + Math.random() * 0.13})` : `rgba(0,0,0,${0.08 + Math.random() * 0.20})`;
+        g.beginPath();
+        g.moveTo(x, y - r); g.lineTo(x + r * (0.5 + Math.random() * 0.6), y + r * 0.4);
+        g.lineTo(x - r * (0.4 + Math.random() * 0.6), y + r * 0.7); g.closePath(); g.fill();
+      }
+      noiseOver(g, w, h, Math.round(5200 * S), 0.14, true);
+      g.strokeStyle = 'rgba(0,0,0,.30)'; g.lineWidth = 1.4 * S; // estratos
+      for (let i = 0; i < 16; i++) {
+        const y = Math.random() * h;
+        g.beginPath(); g.moveTo(0, y);
+        for (let x = 0; x <= w; x += w / 8) g.lineTo(x, y + (Math.random() - 0.5) * 14 * S);
+        g.stroke();
+      }
+    }, { repeat: true });
+  }
+  function waterNormalTex() { // normal de ondulação da água (animado por offset)
+    const size = 256;
+    const c = document.createElement('canvas'); c.width = c.height = size;
+    const g = c.getContext('2d');
+    g.fillStyle = '#808080'; g.fillRect(0, 0, size, size);
+    for (let i = 0; i < 340; i++) {
+      const x = Math.random() * size, y = Math.random() * size, len = 12 + Math.random() * 44;
+      g.strokeStyle = Math.random() > 0.5 ? 'rgba(235,235,235,.55)' : 'rgba(30,30,30,.55)';
+      g.lineWidth = 1 + Math.random() * 2.2;
+      g.beginPath(); g.moveTo(x, y);
+      g.quadraticCurveTo(x + len / 2, y - 3, x + len, y); g.stroke();
+    }
+    const t = canvasTexture(heightToNormal(c, 2.2), false, true);
+    t.userData.cached = false;
+    t.repeat.set(9, 9);
+    return t;
+  }
+  function asphaltTex(map, size, variant) {
+    const sz = size || 512, S = sz / 512, rnd = seededRng(101 + (variant || 0) * 977 + map.length * 131);
+    return makeTex(sz, sz, (g, w, h) => {
+      const base = ({ neon: '#23242c', costa: '#3a3d40', mossoro: '#3b3835', barcelona: '#36393c', monaco: '#313336', canberra: '#383b3a' })[map] || '#35383b'; // cinza natural de asfalto
       g.fillStyle = base; g.fillRect(0, 0, w, h);
+      // variação larga por trecho/variante: quebra a repetição do padrão
+      for (let i = 0; i < 7; i++) {
+        const ox = rnd() * w, oy = rnd() * h, orad = (90 + rnd() * 200) * S;
+        const og = g.createRadialGradient(ox, oy, 2, ox, oy, orad);
+        og.addColorStop(0, rnd() > 0.5 ? 'rgba(255,255,255,.055)' : 'rgba(0,0,0,.10)');
+        og.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = og; g.beginPath(); g.arc(ox, oy, orad, 0, 7); g.fill();
+      }
       // faixas de desgaste onde os pneus passam (5 faixas)
       for (let lane = 0; lane < 5; lane++) {
         const cx = (lane + 0.5) * w / 5;
@@ -85,61 +283,95 @@
         grad.addColorStop(1, 'rgba(0,0,0,0)');
         g.fillStyle = grad; g.fillRect(cx - w / 10, 0, w / 5, h);
       }
-      noiseOver(g, w, h, 9000, 0.13, true); // granulação fina do agregado
-      for (let i = 0; i < 260; i++) { // pedrinhas claras/escuras do asfalto
-        g.fillStyle = Math.random() > 0.5 ? 'rgba(210,214,218,.20)' : 'rgba(12,13,15,.28)';
-        g.beginPath(); g.arc(Math.random() * w, Math.random() * h, 0.8 + Math.random() * 1.8, 0, 7); g.fill();
+      noiseOver(g, w, h, Math.round(9000 * S), 0.13, true); // granulação fina do agregado
+      for (let i = 0; i < Math.round(1500 * S); i++) { // pedrinhas claras/escuras do asfalto
+        g.fillStyle = rnd() > 0.5 ? 'rgba(210,214,218,.22)' : 'rgba(12,13,15,.30)';
+        g.beginPath(); g.arc(rnd() * w, rnd() * h, (0.7 + rnd() * 1.7) * S, 0, 7); g.fill();
       }
-      for (let i = 0; i < 5; i++) { // manchas de óleo/água secas
-        const ox = Math.random() * w, oy = Math.random() * h, orad = 22 + Math.random() * 55;
+      for (let i = 0; i < 6; i++) { // manchas de óleo/água secas (lisos no mapa de rugosidade)
+        const ox = rnd() * w, oy = rnd() * h, orad = (22 + rnd() * 55) * S;
         const og = g.createRadialGradient(ox, oy, 2, ox, oy, orad);
-        og.addColorStop(0, 'rgba(10,11,13,.30)'); og.addColorStop(1, 'rgba(10,11,13,0)');
+        og.addColorStop(0, 'rgba(10,11,13,.32)'); og.addColorStop(1, 'rgba(10,11,13,0)');
         g.fillStyle = og; g.beginPath(); g.arc(ox, oy, orad, 0, 7); g.fill();
       }
-      // remendos e rachaduras
-      g.strokeStyle = 'rgba(0,0,0,.4)'; g.lineWidth = 1.4;
-      for (let i = 0; i < 7; i++) {
-        g.beginPath(); let x = Math.random() * w, y = Math.random() * h; g.moveTo(x, y);
-        for (let j = 0; j < 5; j++) { x += (Math.random() - 0.5) * 46; y += Math.random() * 34; g.lineTo(x, y); }
-        g.stroke();
+      // remendos retangulares com borda de piche + rachaduras ramificadas
+      for (let i = 0; i < 5; i++) {
+        const rx = rnd() * w * 0.8, ry = rnd() * h * 0.8, rw = (46 + rnd() * 110) * S, rh = (30 + rnd() * 80) * S;
+        g.fillStyle = 'rgba(0,0,0,.24)'; g.fillRect(rx, ry, rw, rh);
+        g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 3 * S; g.strokeRect(rx, ry, rw, rh);
+        noiseOver(g, rw, rh, 0, 0, true);
       }
-      g.fillStyle = 'rgba(0,0,0,.20)';
-      for (let i = 0; i < 4; i++) g.fillRect(Math.random() * w, Math.random() * h, 40 + Math.random() * 90, 26 + Math.random() * 60);
-      // linhas de borda contínuas
-      g.fillStyle = 'rgba(232,235,238,.82)'; // faixa de borda gasta
-      g.fillRect(w * 0.012, 0, 6, h); g.fillRect(w * 0.988 - 6, 0, 6, h);
-      noiseOver(g, w, h, 500, 0.20, false); // desgaste sobre a pintura das faixas
+      g.strokeStyle = 'rgba(0,0,0,.45)';
+      for (let i = 0; i < 11; i++) {
+        g.lineWidth = (0.9 + rnd() * 1.1) * S;
+        g.beginPath(); let x = rnd() * w, y = rnd() * h; g.moveTo(x, y);
+        for (let j = 0; j < 7; j++) { x += (rnd() - 0.5) * 52 * S; y += rnd() * 38 * S; g.lineTo(x, y); }
+        g.stroke();
+        if (rnd() > 0.5) { g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rnd() - 0.5) * 70 * S, y + rnd() * 30 * S); g.stroke(); }
+      }
+      // linhas de borda contínuas gastas
+      g.fillStyle = 'rgba(232,235,238,.82)';
+      g.fillRect(w * 0.012, 0, 6 * S, h); g.fillRect(w * 0.988 - 6 * S, 0, 6 * S, h);
+      noiseOver(g, w, h, Math.round(700 * S), 0.20, false); // desgaste sobre a pintura das faixas
       // divisórias tracejadas das 5 faixas (tracejado ao longo do comprimento)
       for (let lane = 1; lane < 5; lane++) {
         const x = lane * w / 5;
         g.fillStyle = lane === 2 && map === 'cidade' ? 'rgba(214,178,84,.85)' : 'rgba(232,235,238,.80)';
-        g.fillRect(x - 3.5, h * 0.06, 7, h * 0.42);
+        g.fillRect(x - 3.5 * S, h * 0.06, 7 * S, h * 0.42);
       }
     }, { repeat: true });
   }
-  function sidewalkTex(map) {
-    return makeTex(256, 256, (g, w, h) => {
+  function sidewalkTex(map, size) {
+    const sz = size || 256, S = sz / 256;
+    return makeTex(sz, sz, (g, w, h) => {
       g.fillStyle = ({ neon: '#3a3c44', costa: '#cfc4ae', mossoro: '#b3a58e', barcelona: '#a99f92', monaco: '#9aa0a6', canberra: '#a8b09e' })[map] || '#a3a09a'; g.fillRect(0, 0, w, h); // concreto natural
-      noiseOver(g, w, h, 3200, 0.11, true);
-      for (let i = 0; i < 7; i++) { // sujeira/umidade no concreto
-        const ox = Math.random() * w, oy = Math.random() * h, orad = 18 + Math.random() * 46;
+      noiseOver(g, w, h, Math.round(5200 * S), 0.11, true);
+      for (let i = 0; i < Math.round(900 * S); i++) { // pedrinhas do concreto
+        g.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,.14)' : 'rgba(40,40,38,.16)';
+        g.beginPath(); g.arc(Math.random() * w, Math.random() * h, (0.7 + Math.random() * 1.5) * S, 0, 7); g.fill();
+      }
+      for (let i = 0; i < 9; i++) { // sujeira/umidade no concreto
+        const ox = Math.random() * w, oy = Math.random() * h, orad = (18 + Math.random() * 46) * S;
         const og = g.createRadialGradient(ox, oy, 2, ox, oy, orad);
-        og.addColorStop(0, 'rgba(52,50,44,.22)'); og.addColorStop(1, 'rgba(52,50,44,0)');
+        og.addColorStop(0, 'rgba(52,50,44,.24)'); og.addColorStop(1, 'rgba(52,50,44,0)');
         g.fillStyle = og; g.beginPath(); g.arc(ox, oy, orad, 0, 7); g.fill();
       }
-      g.strokeStyle = 'rgba(40,40,38,.45)'; g.lineWidth = 3; // juntas do concreto
+      // placas de concreto com leve variação de tom por placa
+      for (let r = 0; r < 4; r++) for (let c = 0; c < 2; c++) {
+        if (hash(r * 7 + c * 13 + map.length) > 0.5) {
+          g.fillStyle = hash(r + c) > 0.5 ? 'rgba(255,255,255,.05)' : 'rgba(0,0,0,.06)';
+          g.fillRect(c * w / 2, r * h / 4, w / 2, h / 4);
+        }
+      }
+      g.strokeStyle = 'rgba(40,40,38,.50)'; g.lineWidth = 3 * S; // juntas do concreto (sulco no normal)
       for (let i = 0; i <= 4; i++) { g.beginPath(); g.moveTo(0, i * h / 4); g.lineTo(w, i * h / 4); g.stroke(); }
       g.beginPath(); g.moveTo(w / 2, 0); g.lineTo(w / 2, h); g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,.16)'; g.lineWidth = 1.2 * S; // chanfro claro da junta
+      for (let i = 0; i <= 4; i++) { g.beginPath(); g.moveTo(0, i * h / 4 + 2.4 * S); g.lineTo(w, i * h / 4 + 2.4 * S); g.stroke(); }
     }, { repeat: true });
   }
-  function groundTex(map) {
-    return makeTex(256, 256, (g, w, h) => {
+  function groundTex(map, size) {
+    const sz = size || 256, S = sz / 256;
+    return makeTex(sz, sz, (g, w, h) => {
       g.fillStyle = ({ neon: '#1d2026', costa: '#7d9a5c', mossoro: '#97865e', barcelona: '#77806a', monaco: '#5d6b5e', canberra: '#6d9160' })[map] || '#6a6a60'; g.fillRect(0, 0, w, h);
-      noiseOver(g, w, h, 2600, 0.14, true);
-      if (['costa', 'canberra', 'barcelona'].includes(map)) for (let i = 0; i < 500; i++) {
-        g.strokeStyle = `rgba(${40 + Math.random() * 60},${120 + Math.random() * 70},40,.5)`;
+      for (let i = 0; i < 12; i++) { // manchas largas de terra/grama seca
+        const ox = Math.random() * w, oy = Math.random() * h, orad = (26 + Math.random() * 70) * S;
+        const og = g.createRadialGradient(ox, oy, 2, ox, oy, orad);
+        og.addColorStop(0, map === 'mossoro' ? 'rgba(140,110,70,.34)' : 'rgba(70,96,52,.30)');
+        og.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = og; g.beginPath(); g.arc(ox, oy, orad, 0, 7); g.fill();
+      }
+      noiseOver(g, w, h, Math.round(5200 * S), 0.14, true);
+      const grassy = ['costa', 'canberra', 'barcelona', 'cidade', 'monaco'].includes(map);
+      if (grassy) for (let i = 0; i < Math.round(2600 * S); i++) { // fios de grama
+        g.strokeStyle = `rgba(${40 + Math.random() * 60},${115 + Math.random() * 75},40,.55)`;
+        g.lineWidth = 1.1 * S;
         const x = Math.random() * w, y = Math.random() * h;
-        g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 4, y - 4 - Math.random() * 5); g.stroke();
+        g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 4 * S, y - (4 + Math.random() * 6) * S); g.stroke();
+      }
+      if (map === 'mossoro') for (let i = 0; i < Math.round(1400 * S); i++) { // pedrinhas e galhos secos da caatinga
+        g.fillStyle = Math.random() > 0.5 ? 'rgba(210,190,150,.30)' : 'rgba(90,70,44,.35)';
+        g.beginPath(); g.arc(Math.random() * w, Math.random() * h, (0.8 + Math.random() * 2) * S, 0, 7); g.fill();
       }
     }, { repeat: true });
   }
@@ -152,15 +384,16 @@
     monaco: ['#ded6c8', '#d0c6b4', '#e6dfd0', '#c8bda6', '#d8ceb8', '#cfc2aa'],
     canberra: ['#d8dcd4', '#c6cec2', '#e2e6de', '#bcc6b8', '#d2d8ce', '#c6d0c4'],
   };
-  function buildingTex(map, variant) {
-    return makeTex(256, 512, (g, w, h) => {
+  function buildingTex(map, variant, size) {
+    const sz = size || 512, S = sz / 512;
+    return makeTex(Math.round(sz / 2), sz, (g, w, h) => {
       const base = (FACADES[map] || FACADES.cidade)[variant % 6];
       g.fillStyle = base; g.fillRect(0, 0, w, h);
       const grad = g.createLinearGradient(0, 0, w, 0);
       grad.addColorStop(0, 'rgba(0,0,0,.28)'); grad.addColorStop(0.18, 'rgba(255,255,255,.10)');
       grad.addColorStop(0.8, 'rgba(0,0,0,.05)'); grad.addColorStop(1, 'rgba(0,0,0,.34)');
       g.fillStyle = grad; g.fillRect(0, 0, w, h);
-      noiseOver(g, w, h, 1600, 0.08, true);
+      noiseOver(g, w, h, Math.round(2600 * S), 0.08, true);
       for (let i = 0; i < 10; i++) { // escorrimento de chuva/sujeira na fachada
         const x = Math.random() * w; g.fillStyle = 'rgba(60,58,52,.10)';
         g.fillRect(x, Math.random() * h * 0.4, 3 + Math.random() * 7, h * (0.3 + Math.random() * 0.6));
@@ -180,7 +413,9 @@
         g.fillRect(x, y, ww, hh);
         g.fillStyle = 'rgba(255,255,255,.20)'; // reflexo diagonal suave do vidro
         g.beginPath(); g.moveTo(x, y + hh); g.lineTo(x + ww * 0.55, y); g.lineTo(x + ww, y); g.lineTo(x + ww * 0.45, y + hh); g.closePath(); g.fill();
-        g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 2; g.strokeRect(x, y, ww, hh);
+        g.strokeStyle = 'rgba(0,0,0,.38)'; g.lineWidth = 2.2 * S; g.strokeRect(x, y, ww, hh);
+        g.strokeStyle = 'rgba(255,255,255,.22)'; g.lineWidth = 1.1 * S; g.strokeRect(x + 2 * S, y + 2 * S, ww - 4 * S, hh - 4 * S); // moldura/esquadria
+        g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(x + ww / 2 - S, y, 2 * S, hh); // montante central da janela
         if (variant % 2 === 0 && r % 3 === 1) { // sacada
           g.fillStyle = 'rgba(0,0,0,.30)'; g.fillRect(x - 3, y + hh, ww + 6, 5);
           g.fillStyle = 'rgba(255,255,255,.14)'; g.fillRect(x - 3, y + hh, ww + 6, 1.5);
@@ -261,7 +496,7 @@
         g.fillRect(Math.random() * w, Math.random() * h, 1.3, 1.3);
       }
     }, { repeat: true });
-    flakeTexCache.repeat.set(6, 6);
+    flakeTexCache.repeat.set(6, 6); flakeTexCache.userData.cached = true;
     return flakeTexCache;
   }
   // Pintura automotiva multicamada (v10.0): tinta base + flocos metálicos/
@@ -430,24 +665,35 @@
   ];
   const ACCENTS = ['#00e5ff', '#69f0ae', '#ffd54a', '#ff5722', '#b388ff', '#00e5ff', '#ffd54a', '#40c4ff', '#ffab40', '#e040fb', '#7c4dff', '#ffffff', '#b388ff'];
   function bodyGeometry(shape, width, cabOnly) {
-    const L = shape.len / 2;
+    const L = shape.len / 2, kind = shape.kind || 'coupe';
     const s = new THREE.Shape();
     if (cabOnly) {
-      s.moveTo(-L * 0.52, 0.62); s.quadraticCurveTo(-L * 0.40, shape.cab + 0.34, -L * 0.05, shape.cab + 0.38);
-      s.quadraticCurveTo(L * 0.34, shape.cab + 0.34, L * 0.55, 0.66);
-      s.lineTo(L * 0.55, 0.58); s.lineTo(-L * 0.52, 0.58); s.closePath();
+      // teto/colunas: hatch/SUV com traseira mais vertical, hyper com gota baixa
+      const rearDrop = kind === 'hatch' || kind === 'suv' ? 0.30 : kind === 'hyper' || kind === 'super' ? 0.62 : 0.48;
+      s.moveTo(-L * (0.40 + rearDrop * 0.28), 0.62);
+      s.quadraticCurveTo(-L * 0.44, shape.cab + 0.30, -L * 0.10, shape.cab + 0.38);
+      s.quadraticCurveTo(L * 0.22, shape.cab + 0.40, L * 0.42, shape.cab + 0.16);
+      s.quadraticCurveTo(L * 0.58, shape.cab - 0.10, L * 0.60, 0.66);
+      s.lineTo(L * 0.60, 0.56); s.lineTo(-L * (0.40 + rearDrop * 0.28), 0.56); s.closePath();
     } else {
-      s.moveTo(-L, 0.30);
-      s.quadraticCurveTo(-L - 0.04, 0.62, -L * 0.86, 0.70);          // traseira
-      s.quadraticCurveTo(-L * 0.55, 0.80, -L * 0.30, 0.82);          // tampa
-      s.quadraticCurveTo(L * 0.25, 0.80, L * 0.62, 0.72);            // capô
-      s.quadraticCurveTo(L * 0.96, 0.62, L, 0.42);                   // nariz
-      s.quadraticCurveTo(L, 0.24, L * 0.88, 0.20);
-      s.lineTo(-L * 0.88, 0.18);
-      s.quadraticCurveTo(-L, 0.20, -L, 0.30);
+      // perfil lateral curvo por tipo: nariz, capô com vinco, cintura, rabeta
+      const noseY = kind === 'hyper' || kind === 'super' ? 0.34 : kind === 'suv' || kind === 'hatch' ? 0.52 : 0.42;
+      const hoodY = kind === 'v8' ? 0.78 : kind === 'hyper' ? 0.62 : 0.72;
+      const tailY = kind === 'hatch' || kind === 'suv' ? 0.86 : kind === 'hyper' ? 0.70 : 0.78;
+      s.moveTo(-L, 0.34);
+      s.quadraticCurveTo(-L - 0.05, tailY - 0.10, -L * 0.90, tailY);        // rabeta
+      s.quadraticCurveTo(-L * 0.62, tailY + 0.05, -L * 0.34, tailY + 0.02); // tampa/cintura
+      s.quadraticCurveTo(L * 0.05, hoodY + 0.08, L * 0.52, hoodY);          // capô
+      s.quadraticCurveTo(L * 0.86, hoodY - 0.10, L * 0.99, noseY + 0.10);   // nariz curvo
+      s.quadraticCurveTo(L + 0.03, noseY - 0.08, L * 0.92, 0.22);           // para-choque
+      s.quadraticCurveTo(L * 0.60, 0.15, 0, 0.15);
+      s.lineTo(-L * 0.88, 0.17);
+      s.quadraticCurveTo(-L, 0.19, -L, 0.34);
     }
+    const detailSeg = preset().detail > 0.9 ? 5 : preset().detail > 0.55 ? 4 : 2;
     const geo = new THREE.ExtrudeGeometry(s, {
-      depth: width, bevelEnabled: true, bevelThickness: 0.10, bevelSize: 0.09, bevelSegments: 3, steps: 1,
+      depth: width, bevelEnabled: true, bevelThickness: 0.11, bevelSize: 0.10,
+      bevelSegments: detailSeg, steps: 1, curveSegments: detailSeg * 3,
     });
     geo.translate(0, 0, -width / 2);
     geo.rotateY(Math.PI / 2); // frente (+x do perfil) vira -z
@@ -557,19 +803,82 @@
     if (shape.kind === 'hatch' || shape.kind === 'suv') { // spoiler de teto
       group.add(new THREE.Mesh(mergeParts([{ geo: box(W * 0.82, 0.06, 0.34), y: shape.cab + 0.42 + shape.suv, z: L * 0.62, rx: 0.12 }]), paint));
     }
+    // ---- v13.0 detalhe fino da carroceria ----
+    {
+      const trimParts = [], paintDetail = [], glassTrim = [];
+      for (const sd of [-1, 1]) {
+        // para-lamas com arco (torus parcial) sobre cada roda
+        for (const zz of [-1.42, 1.42]) {
+          const arch = new THREE.TorusGeometry((shape.wheelR || 0.37) + 0.10, 0.055, 8, 18, Math.PI);
+          paintDetail.push({ geo: arch, x: sd * (W / 2 + 0.015), y: (shape.wheelR || 0.37) + 0.02, z: zz, ry: Math.PI / 2 });
+        }
+        // linha de cintura cromada + vinco da porta + maçaneta já existente
+        trimParts.push({ geo: box(0.035, 0.035, shape.len * 0.66), x: sd * (W / 2 + 0.045), y: 0.70 + shape.suv, z: 0.02 });
+        trimParts.push({ geo: box(0.03, 0.42, 0.035), x: sd * (W / 2 + 0.04), y: 0.50 + shape.suv, z: -0.18 }); // vão da porta
+        trimParts.push({ geo: box(0.03, 0.42, 0.035), x: sd * (W / 2 + 0.04), y: 0.50 + shape.suv, z: 0.78 });
+        // coluna A/C e moldura do vidro
+        glassTrim.push({ geo: box(0.05, 0.62, 0.09), x: sd * (W / 2 - 0.24), y: shape.cab + 0.02 + shape.suv, z: -L * 0.42, rx: 0.52 });
+        glassTrim.push({ geo: box(0.05, 0.58, 0.10), x: sd * (W / 2 - 0.24), y: shape.cab + 0.02 + shape.suv, z: L * 0.40, rx: -0.46 });
+        // espelho: haste + carcaça pintada + face de vidro
+        trimParts.push({ geo: box(0.16, 0.045, 0.045), x: sd * (W / 2 + 0.06), y: 0.90 + shape.suv, z: -0.58 });
+        paintDetail.push({ geo: box(0.10, 0.17, 0.30), x: sd * (W / 2 + 0.17), y: 0.93 + shape.suv, z: -0.58 });
+        glassTrim.push({ geo: box(0.03, 0.13, 0.24), x: sd * (W / 2 + 0.225), y: 0.93 + shape.suv, z: -0.58 });
+        // vincos do capô
+        trimParts.push({ geo: box(0.035, 0.02, L * 0.78), x: sd * W * 0.24, y: 0.80 + shape.suv, z: -L * 0.52, rx: 0.055 });
+      }
+      // teto pintado sobre a cabine de vidro + antena barbatana
+      paintDetail.push({ geo: box(W - 0.62, 0.055, L * 0.86), y: shape.cab + 0.40 + shape.suv, z: -L * 0.02 });
+      paintDetail.push({ geo: box(0.05, 0.16, 0.34), y: shape.cab + 0.50 + shape.suv, z: L * 0.34, rx: -0.25 });
+      // para-choque dianteiro curvo + splitter + grade com filetes
+      paintDetail.push({ geo: cyl(0.30, 0.34, W * 0.92, 18), y: 0.34, z: -L + 0.02, rz: Math.PI / 2, sx: 1, sy: 1, sz: 0.62 });
+      trimParts.push({ geo: box(W * 0.98, 0.07, 0.42), y: 0.15, z: -L + 0.02 }); // splitter
+      for (let i = 0; i < 4; i++) trimParts.push({ geo: box(W * 0.58, 0.028, 0.03), y: 0.33 + i * 0.055, z: -L - 0.055 }); // filetes da grade
+      // carcaça dos faróis + DRL em LED + carcaça das lanternas segmentada
+      for (const sd of [-1, 1]) {
+        trimParts.push({ geo: box(0.60, 0.17, 0.10), x: sd * 0.58, y: 0.56, z: -L + 0.01, ry: sd * -0.18 });
+        trimParts.push({ geo: box(0.46, 0.20, 0.09), x: sd * W * 0.27, y: 0.66 + shape.suv, z: L + 0.01 });
+      }
+      // difusor traseiro com aletas verticais + ponteiras com miolo escuro
+      for (let i = -3; i <= 3; i++) trimParts.push({ geo: box(0.045, 0.24, 0.34), x: i * 0.24, y: 0.24, z: L + 0.02 });
+      // endplates do aerofólio
+      if (wingK > 0.3) for (const sd of [-1, 1])
+        paintDetail.push({ geo: box(0.045, 0.34, 0.52), x: sd * W * 0.47, y: 0.62 + (shape.wing - 0.34) * wingK, z: L - 0.16 });
+      group.add(new THREE.Mesh(mergeParts(paintDetail), paint));
+      group.add(new THREE.Mesh(mergeParts(trimParts), dark));
+      group.add(new THREE.Mesh(mergeParts(glassTrim), glass));
+      // DRL + segmentos de LED traseiro (emissivos, brilham no bloom)
+      const drl = [];
+      for (const sd of [-1, 1]) drl.push({ geo: box(0.50, 0.035, 0.03), x: sd * 0.58, y: 0.625, z: -L - 0.045, ry: sd * -0.18 });
+      group.add(new THREE.Mesh(mergeParts(drl), ledWhite));
+      const seg = [];
+      for (const sd of [-1, 1]) for (let i = 0; i < 3; i++)
+        seg.push({ geo: box(0.11, 0.05, 0.03), x: sd * W * 0.27 + (i - 1) * 0.15, y: 0.66 + shape.suv, z: L + 0.075 });
+      group.add(new THREE.Mesh(mergeParts(seg), ledRed));
+    }
     // rodas (girando + esterçando na frente)
     const tireMat = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.92, metalness: 0.05 });
     const wheels = [];
     const wheelR = shape.wheelR || 0.37;
-    const wheelGeo = mergeParts([
-      { geo: cyl(wheelR, wheelR, 0.30, 22), rz: Math.PI / 2 },
-    ]);
-    const hubGeo = mergeParts([ // v12 raios finos + cubo
-      { geo: cyl(wheelR * 0.20, wheelR * 0.20, 0.34, 12), rz: Math.PI / 2 },
-      { geo: box(0.34, wheelR * 1.18, 0.055) }, { geo: box(0.34, wheelR * 1.18, 0.055), rx: Math.PI / 5 },
-      { geo: box(0.34, wheelR * 1.18, 0.055), rx: -Math.PI / 5 }, { geo: box(0.34, wheelR * 1.18, 0.055), rx: Math.PI * 0.4 },
-      { geo: box(0.34, wheelR * 1.18, 0.055), rx: -Math.PI * 0.4 },
-    ]);
+    const treadParts = [{ geo: new THREE.TorusGeometry(wheelR * 0.80, wheelR * 0.235, 12, 30), ry: Math.PI / 2 }];
+    const treadN = preset().detail > 0.55 ? 18 : 10;
+    for (let i = 0; i < treadN; i++) { // sulcos/blocos da banda de rodagem
+      const a = i / treadN * Math.PI * 2;
+      treadParts.push({ geo: box(0.30, wheelR * 0.16, wheelR * 0.30),
+        y: Math.cos(a) * wheelR * 0.985, z: Math.sin(a) * wheelR * 0.985, rx: -a, ry: (i % 2 ? 0.16 : -0.16) });
+    }
+    treadParts.push({ geo: cyl(wheelR * 0.86, wheelR * 0.86, 0.24, 24), rz: Math.PI / 2 }); // flanco
+    const wheelGeo = mergeParts(treadParts);
+    const spokeParts = [
+      { geo: cyl(wheelR * 0.20, wheelR * 0.20, 0.36, 14), rz: Math.PI / 2 },               // cubo
+      { geo: new THREE.TorusGeometry(wheelR * 0.66, 0.035, 8, 28), ry: Math.PI / 2, x: 0.13 }, // lábio do aro
+      { geo: new THREE.TorusGeometry(wheelR * 0.66, 0.035, 8, 28), ry: Math.PI / 2, x: -0.13 },
+    ];
+    for (let i = 0; i < 5; i++) { // raios duplos (split-spoke)
+      const a = i / 5 * Math.PI * 2;
+      for (const da of [-0.16, 0.16])
+        spokeParts.push({ geo: box(0.30, wheelR * 1.22, 0.075), rx: a + da });
+    }
+    const hubGeo = mergeParts(spokeParts);
     const discGeo = mergeParts([{ geo: cyl(wheelR * 0.52, wheelR * 0.52, 0.30, 20), rz: Math.PI / 2 }]); // disco de freio
     const discMat = new THREE.MeshStandardMaterial({ color: 0x8f959c, metalness: 0.9, roughness: 0.38 });
     const caliperMat = new THREE.MeshStandardMaterial({ color: 0x9e2b25, roughness: 0.5 });
@@ -599,13 +908,110 @@
       new THREE.MeshBasicMaterial({ map: radialTex('rgba(0,0,0,.42)', 'rgba(0,0,0,0)'), transparent: true, depthWrite: false })); // oclusão de contato suave
     blob.rotation.x = -Math.PI / 2; blob.position.y = 0.03;
     group.add(blob);
-    group.userData = { wheels, flames, paint, glass, ledRed, len: shape.len, clearcoat: paint.userData.clearcoat || 0 };
+    let partCount = 0, vertexCount = 0;
+    group.traverse(o => { if (o.isMesh) { partCount++; if (o.geometry && o.geometry.attributes.position) vertexCount += o.geometry.attributes.position.count; } });
+    group.userData = { wheels, flames, paint, glass, ledRed, len: shape.len, clearcoat: paint.userData.clearcoat || 0, partCount, vertexCount, kind: shape.kind };
     return group;
   }
+  // ---------- v13.0 trânsito variado (modelos próprios, cores reais) ----------
+  const TRAFFIC_KINDS = ['hatch', 'sedan', 'suv', 'pickup', 'hatch', 'sedan', 'suv', 'truck', 'sedan', 'bus'];
+  function buildTrafficCar(kind, colorHex) {
+    const group = new THREE.Group();
+    const paint = paintMaterial(colorHex, '#888888');
+    const glass = glassMaterial();
+    const dark = new THREE.MeshStandardMaterial({ color: 0x1a1c20, metalness: 0.35, roughness: 0.75 });
+    const chrome = chromeMaterial();
+    const ledRed = new THREE.MeshStandardMaterial({ color: 0x3a0d12, emissive: 0xc81e2e, emissiveIntensity: 1.5 });
+    const ledWhite = new THREE.MeshStandardMaterial({ color: 0x2a2e33, emissive: 0xf4ecd8, emissiveIntensity: 1.6 });
+    const dims = {
+      hatch: { len: 4.05, w: 1.76, bodyH: 0.72, cabH: 0.62, cabZ: 0.18, wheelR: 0.32 },
+      sedan: { len: 4.70, w: 1.82, bodyH: 0.70, cabH: 0.56, cabZ: 0.05, wheelR: 0.34 },
+      suv: { len: 4.65, w: 1.92, bodyH: 0.92, cabH: 0.72, cabZ: 0.12, wheelR: 0.40 },
+      pickup: { len: 5.05, w: 1.90, bodyH: 0.88, cabH: 0.66, cabZ: -0.85, wheelR: 0.40 },
+      truck: { len: 6.60, w: 2.30, bodyH: 1.05, cabH: 1.25, cabZ: -2.05, wheelR: 0.48 },
+      bus: { len: 8.60, w: 2.45, bodyH: 2.55, cabH: 0, cabZ: 0, wheelR: 0.50 },
+    }[kind] || { len: 4.4, w: 1.8, bodyH: 0.72, cabH: 0.58, cabZ: 0.1, wheelR: 0.34 };
+    const L = dims.len / 2, W = dims.w;
+    const paintParts = [], darkParts = [], glassParts = [];
+    if (kind === 'bus') {
+      paintParts.push({ geo: box(W, dims.bodyH, dims.len), y: 0.55 + dims.bodyH / 2 });
+      paintParts.push({ geo: box(W * 0.96, 0.34, dims.len * 0.98), y: 0.55 + dims.bodyH + 0.12 }); // teto arredondado aprox.
+      glassParts.push({ geo: box(W * 1.01, 0.85, dims.len * 0.88), y: 2.45 });                    // faixa de janelas
+      glassParts.push({ geo: box(W * 0.92, 1.05, 0.08), y: 2.30, z: -L - 0.01 });                  // para-brisa
+      darkParts.push({ geo: box(W * 0.98, 0.42, 0.18), y: 0.52, z: -L });                         // para-choque
+      darkParts.push({ geo: box(W * 0.98, 0.42, 0.18), y: 0.52, z: L });
+      for (let i = 0; i < 6; i++) darkParts.push({ geo: box(0.06, 0.9, 0.08), x: W / 2 + 0.01, y: 2.45, z: -L + 0.9 + i * (dims.len - 1.8) / 5 });
+    } else if (kind === 'truck') {
+      paintParts.push({ geo: box(W * 0.94, 1.55, 1.75), y: 1.55, z: -L + 0.95 });                  // cabine
+      glassParts.push({ geo: box(W * 0.88, 0.72, 0.08), y: 1.95, z: -L + 0.06 });
+      glassParts.push({ geo: box(0.06, 0.62, 1.1), x: W * 0.475, y: 1.95, z: -L + 0.95 });
+      glassParts.push({ geo: box(0.06, 0.62, 1.1), x: -W * 0.475, y: 1.95, z: -L + 0.95 });
+      darkParts.push({ geo: box(W * 0.96, 0.5, 0.22), y: 0.62, z: -L + 0.02 });
+      const cargo = new THREE.Mesh(box(W, 2.25, dims.len - 2.15),
+        new THREE.MeshStandardMaterial({ color: 0xdfe3e6, roughness: 0.72, metalness: 0.12 }));
+      cargo.position.set(0, 1.85, L - (dims.len - 2.15) / 2 + 0.12); cargo.castShadow = true; group.add(cargo);
+      for (let i = 0; i < 7; i++) darkParts.push({ geo: box(W * 1.005, 2.0, 0.05), y: 1.85, z: -L + 2.3 + i * 0.62 }); // nervuras do baú
+    } else {
+      const shape = { len: dims.len, cab: dims.bodyH + dims.cabH - 0.38, suv: kind === 'suv' || kind === 'pickup' ? 0.22 : 0.05, kind };
+      paintParts.push({ geo: bodyGeometry(shape, W - 0.18, false), y: shape.suv });
+      glassParts.push({ geo: bodyGeometry(shape, W - 0.46, true), y: shape.suv, z: dims.cabZ });
+      paintParts.push({ geo: box(W - 0.58, 0.06, L * 0.8), y: shape.cab + 0.40 + shape.suv, z: dims.cabZ - L * 0.02 });
+      if (kind === 'pickup') { // caçamba aberta com paredes e tampa
+        darkParts.push({ geo: box(W * 0.86, 0.10, 1.85), y: 0.98, z: L - 1.05 });
+        paintParts.push({ geo: box(0.09, 0.52, 1.95), x: W / 2 - 0.05, y: 1.12, z: L - 1.05 });
+        paintParts.push({ geo: box(0.09, 0.52, 1.95), x: -W / 2 + 0.05, y: 1.12, z: L - 1.05 });
+        paintParts.push({ geo: box(W * 0.94, 0.52, 0.09), y: 1.12, z: L - 0.06 });
+      }
+      darkParts.push({ geo: box(W * 0.62, 0.20, 0.07), y: 0.42 + shape.suv, z: -L - 0.02 }); // grade
+    }
+    for (const sd of [-1, 1]) { // espelhos + maçanetas
+      darkParts.push({ geo: box(0.09, 0.16, 0.26), x: sd * (W / 2 + 0.13), y: kind === 'bus' || kind === 'truck' ? 2.15 : dims.bodyH + 0.42, z: kind === 'bus' ? -L + 0.3 : dims.cabZ - L * 0.42 });
+      if (kind !== 'bus' && kind !== 'truck') darkParts.push({ geo: box(0.04, 0.04, 0.22), x: sd * (W / 2 + 0.03), y: dims.bodyH + 0.06, z: dims.cabZ + 0.35 });
+    }
+    const paintMesh = new THREE.Mesh(mergeParts(paintParts), paint); paintMesh.castShadow = true; group.add(paintMesh);
+    if (glassParts.length) group.add(new THREE.Mesh(mergeParts(glassParts), glass));
+    if (darkParts.length) group.add(new THREE.Mesh(mergeParts(darkParts), dark));
+    const headY = kind === 'bus' ? 1.05 : kind === 'truck' ? 0.95 : 0.56;
+    group.add(new THREE.Mesh(mergeParts([-1, 1].map(sd => ({ geo: box(0.44, 0.14, 0.06), x: sd * W * 0.32, y: headY, z: -L - 0.02 }))), ledWhite));
+    group.add(new THREE.Mesh(mergeParts([-1, 1].map(sd => ({ geo: box(0.40, 0.16, 0.06), x: sd * W * 0.33, y: headY + 0.08, z: L + 0.02 }))), ledRed));
+    group.add(new THREE.Mesh(mergeParts([{ geo: box(W * 0.24, 0.13, 0.03), y: headY - 0.12, z: L + 0.03 }]),
+      new THREE.MeshStandardMaterial({ color: 0xe8eaec, roughness: 0.5 }))); // placa
+    // rodas com pneu/aro simples mas completos
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.92 });
+    const wheelR = dims.wheelR;
+    const tireGeo = mergeParts([
+      { geo: new THREE.TorusGeometry(wheelR * 0.80, wheelR * 0.235, 10, 24), ry: Math.PI / 2 },
+      { geo: cyl(wheelR * 0.84, wheelR * 0.84, 0.22, 20), rz: Math.PI / 2 },
+    ]);
+    const hubGeo = mergeParts([
+      { geo: cyl(wheelR * 0.52, wheelR * 0.52, 0.26, 18), rz: Math.PI / 2 },
+      { geo: box(0.28, wheelR * 1.05, 0.07) }, { geo: box(0.28, wheelR * 1.05, 0.07), rx: Math.PI / 3 },
+      { geo: box(0.28, wheelR * 1.05, 0.07), rx: -Math.PI / 3 },
+    ]);
+    const wheels = [];
+    const wz = kind === 'bus' ? L - 1.55 : kind === 'truck' ? L - 1.25 : 1.42 * (dims.len / 4.6);
+    const wzF = kind === 'bus' ? -L + 1.55 : kind === 'truck' ? -L + 0.95 : -1.42 * (dims.len / 4.6);
+    for (const [wx, wzz, front] of [[-W / 2 + 0.12, wzF, 1], [W / 2 - 0.12, wzF, 1], [-W / 2 + 0.12, wz, 0], [W / 2 - 0.12, wz, 0]]) {
+      const steerG = new THREE.Group(); steerG.position.set(wx, wheelR, wzz);
+      const spinG = new THREE.Group();
+      const tire = new THREE.Mesh(tireGeo, tireMat); tire.castShadow = true;
+      spinG.add(tire); spinG.add(new THREE.Mesh(hubGeo, chrome));
+      steerG.add(spinG); group.add(steerG);
+      wheels.push({ steerG, spinG, front: !!front });
+    }
+    const blob = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.7, dims.len + 0.8),
+      new THREE.MeshBasicMaterial({ map: radialTex('rgba(0,0,0,.40)', 'rgba(0,0,0,0)'), transparent: true, depthWrite: false }));
+    blob.rotation.x = -Math.PI / 2; blob.position.y = 0.03; group.add(blob);
+    let partCount = 0, vertexCount = 0;
+    group.traverse(o => { if (o.isMesh) { partCount++; if (o.geometry && o.geometry.attributes.position) vertexCount += o.geometry.attributes.position.count; } });
+    group.userData = { wheels, flames: [], paint, glass, ledRed, len: dims.len, clearcoat: paint.userData.clearcoat || 0, partCount, vertexCount, kind };
+    return group;
+  }
+
   function disposeGroup(group) {
     group.traverse(o => {
       if (o.geometry) o.geometry.dispose();
-      if (o.material) { if (o.material.map && o.material.map.isCanvasTexture) o.material.map.dispose(); o.material.dispose(); }
+      if (o.material) { if (o.material.map && o.material.map.isCanvasTexture && !(o.material.map.userData && o.material.map.userData.cached)) o.material.map.dispose(); o.material.dispose(); }
     });
   }
 
@@ -711,11 +1117,15 @@
       h: pt.h, rightX, rightZ, fwdX: Math.sin(pt.h), fwdZ: -Math.cos(pt.h),
     };
   }
-  function ribbon(state, offA, offB, yOff, mat, vRepeat, colorFn) {
-    const step = 6, n = Math.ceil((state.raceLength + 240) / step);
+  function ribbon(state, offA, offB, yOff, mat, vRepeat, colorFn, opts) {
+    const step = 6;
+    const s0 = opts && opts.s0 !== undefined ? opts.s0 : -120;
+    const s1 = opts && opts.s1 !== undefined ? opts.s1 : state.raceLength + 120;
+    const uvOff = (opts && opts.uvOff) || 0, uvScale = (opts && opts.uvScale) || 1;
+    const n = Math.max(1, Math.ceil((s1 - s0) / step));
     const pos = [], nor = [], uv = [], col = [], idx = [];
     for (let i = 0; i <= n; i++) {
-      const s = -120 + i * step;
+      const s = s0 + i * step;
       const pt = state.trackPoint(clamp(s, 0, state.raceLength), {});
       // fora do traçado (antes da largada/depois da chegada): extrapola reto
       let cx = pt.x, cz = -pt.y;
@@ -724,7 +1134,7 @@
       const rx = Math.cos(pt.h), rz = Math.sin(pt.h), y = elevAt(clamp(s, 0, state.raceLength)) + yOff;
       pos.push(cx + rx * offA, y, cz + rz * offA, cx + rx * offB, y, cz + rz * offB);
       nor.push(0, 1, 0, 0, 1, 0);
-      uv.push(0, s / vRepeat, 1, s / vRepeat);
+      uv.push(0, s / vRepeat * uvScale + uvOff, 1, s / vRepeat * uvScale + uvOff);
       if (colorFn) { const c = colorFn(i); col.push(c[0], c[1], c[2], c[0], c[1], c[2]); }
       if (i < n) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     }
@@ -744,7 +1154,7 @@
     // posições da corrida são mapeadas pelo traçado repetido (trackPoint).
     const state = Object.assign({}, stateIn, { raceLength: stateIn.lapLength || stateIn.raceLength });
     const map = state.map, theme = THEMES[map] || THEMES.cidade;
-    if (scene) { scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); } }); }
+    if (scene) { scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(m => { for (const k of ['map','normalMap','roughnessMap','emissiveMap']) if (m[k] && !(m[k].userData && m[k].userData.cached)) m[k].dispose(); m.dispose(); }); } }); }
     scene = new THREE.Scene();
     initWeather(map);
     scene.fog = new THREE.Fog(theme.fog, theme.fogNear, theme.fogFar * preset().fogFar);
@@ -801,17 +1211,35 @@
     }
     renderer.toneMappingExposure = theme.exposure;
 
-    // pista larga + calçadas + zebras + chão
-    const roadMat = new THREE.MeshStandardMaterial({ // v12 asfalto seco fosco; molhado com brilho sutil
-      map: asphaltTex(map), roughness: lerp(0.86, 0.30, theme.wet), metalness: 0.0,
-      envMap, envMapIntensity: lerp(0.32, 1.05, theme.wet) * preset().env,
+    // pista larga + calçadas + zebras + chão — v13 materiais PBR (cor +
+    // normal + rugosidade) em trechos com variante/offset/escala próprios,
+    // pra repetição da textura não ficar óbvia ao longo dos 4,2 km.
+    const roadMats = [0, 1, 2].map(v => {
+      const set = pbrSet('asphalt', map, v);
+      const m = new THREE.MeshStandardMaterial({
+        map: set.map, normalMap: set.normalMap, roughnessMap: set.roughnessMap,
+        normalScale: new THREE.Vector2(0.85, 0.85),
+        roughness: lerp(0.92, 0.34, theme.wet), metalness: 0.0,
+        envMap, envMapIntensity: lerp(0.32, 1.05, theme.wet) * preset().env,
+      });
+      m.userData.pbr = set;
+      return m;
     });
-    roadMatRef = roadMat;
-    scene.add(ribbon(state, -ROAD_HALF, ROAD_HALF, 0, roadMat, 24));
-    const walkMat = new THREE.MeshStandardMaterial({ map: sidewalkTex(map), roughness: 0.94, metalness: 0.0, envMap, envMapIntensity: 0.28 * preset().env });
-    walkMat.map.repeat.set(1, 1);
-    scene.add(ribbon(state, -ROAD_HALF - 3.4, -ROAD_HALF, 0.14, walkMat, 8));
-    scene.add(ribbon(state, ROAD_HALF, ROAD_HALF + 3.4, 0.14, walkMat, 8));
+    roadMatRef = roadMats[0];
+    scene.userData.roadMats = roadMats;
+    const segLen = 348;
+    for (let s0 = -120, seg = 0; s0 < state.raceLength + 120; s0 += segLen, seg++) {
+      scene.add(ribbon(state, -ROAD_HALF, ROAD_HALF, 0, roadMats[seg % 3], 24, null,
+        { s0, s1: Math.min(s0 + segLen, state.raceLength + 120), uvOff: hash(seg * 17 + 3) * 7, uvScale: 0.92 + hash(seg * 29) * 0.16 }));
+    }
+    const walkSet = pbrSet('sidewalk', map, 0);
+    const walkMat = new THREE.MeshStandardMaterial({
+      map: walkSet.map, normalMap: walkSet.normalMap, roughnessMap: walkSet.roughnessMap,
+      normalScale: new THREE.Vector2(0.7, 0.7), roughness: 0.96, metalness: 0.0,
+      envMap, envMapIntensity: 0.28 * preset().env,
+    });
+    scene.add(ribbon(state, -ROAD_HALF - 3.4, -ROAD_HALF, 0.14, walkMat, 8, null, { uvOff: 0.37 }));
+    scene.add(ribbon(state, ROAD_HALF, ROAD_HALF + 3.4, 0.14, walkMat, 8, null, { uvOff: 2.11 }));
     const curbMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 });
     const curbCol = i => {
       if (map === 'neon') return i % 2 ? [0.62, 0.16, 0.16] : [0.88, 0.88, 0.86];
@@ -819,8 +1247,12 @@
     };
     scene.add(ribbon(state, -ROAD_HALF - 0.55, -ROAD_HALF, 0.05, curbMat, 6, curbCol));
     scene.add(ribbon(state, ROAD_HALF, ROAD_HALF + 0.55, 0.05, curbMat, 6, curbCol));
-    const gTex = groundTex(map); gTex.repeat.set(30, 1);
-    const groundMat = new THREE.MeshStandardMaterial({ map: gTex, roughness: 1 });
+    const groundSet = pbrSet('ground', map, 0);
+    groundSet.map.repeat.set(30, 1); groundSet.normalMap.repeat.set(30, 1); groundSet.roughnessMap.repeat.set(30, 1);
+    const groundMat = new THREE.MeshStandardMaterial({
+      map: groundSet.map, normalMap: groundSet.normalMap, roughnessMap: groundSet.roughnessMap,
+      normalScale: new THREE.Vector2(0.9, 0.9), roughness: 1,
+    });
     scene.add(ribbon(state, -190, -ROAD_HALF - 3.4, -0.06, groundMat, 26));
     if (SEA_MAPS.includes(map)) {
       const sandMat = new THREE.MeshStandardMaterial({ color: map === 'costa' ? 0xdcc9a4 : map === 'canberra' ? 0x7d9a5c : 0x9aa0a4, roughness: 1 });
@@ -834,7 +1266,10 @@
         }
         noiseOver(g, w, h, 900, 0.05, true);
       }, { repeat: true });
-      const seaMat = new THREE.MeshStandardMaterial({ map: seaTex, roughness: 0.10, metalness: 0.0, envMap, envMapIntensity: 1.15 });
+      const seaMat = new THREE.MeshStandardMaterial({
+        map: seaTex, normalMap: waterNormalTex(), normalScale: new THREE.Vector2(0.65, 0.65),
+        roughness: 0.08, metalness: 0.0, envMap, envMapIntensity: 1.45, // glitter path: sol cintilando na água
+      });
       seaMatRef = seaMat;
       const sea = ribbon(state, ROAD_HALF + 26, ROAD_HALF + 320, -0.55, seaMat, 60);
       sea.receiveShadow = false;
@@ -887,11 +1322,17 @@
       scene.add(group);
     }
     mountainGroup = new THREE.Group();
-    const mMat = new THREE.MeshBasicMaterial({ color: ({ costa: 0x6d8a72, canberra: 0x6d8a72, mossoro: 0xa89478, barcelona: 0x8296a4, monaco: 0x7a8e9c, neon: 0x22262e })[map] || 0x8296a8, fog: true }); // perspectiva aérea: névoa clareia com a distância
+    const rockSet = pbrSet('rock', map, 0);
+    rockSet.map.repeat.set(4, 2); rockSet.normalMap.repeat.set(4, 2); rockSet.roughnessMap.repeat.set(4, 2);
+    const mMat = new THREE.MeshStandardMaterial({
+      map: rockSet.map, normalMap: rockSet.normalMap, roughnessMap: rockSet.roughnessMap,
+      color: ({ costa: 0x9db8a2, canberra: 0x9db8a2, mossoro: 0xc4b08c, barcelona: 0xaebfcc, monaco: 0xaebfcc, neon: 0x4a505c })[map] || 0xaebfcc,
+      roughness: 1, flatShading: true, fog: true,
+    }); // rocha com textura + perspectiva aérea (névoa clareia com a distância)
     for (let i = 0; i < 16; i++) {
       const ang = i / 16 * Math.PI * 2 + hash(i * 7) * 0.3;
       const mH = 90 + hash(i * 5) * 110, mR = 150 + hash(i * 11) * 130;
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(mR, mH, 7), mMat);
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(mR, mH, preset().detail > 0.6 ? 11 : 7, 3), mMat);
       cone.position.set(Math.cos(ang) * 560, 18, Math.sin(ang) * 560);
       mountainGroup.add(cone);
       if (map !== 'neon' && map !== 'mossoro') { // pico nevado brilhando no sol (v9)
@@ -957,13 +1398,19 @@
           signSpots.push({ s, side, off: ROAD_HALF + 4.6, y: 7 + hash(seed + 6) * 7, seed });
       }
     }
-    const roofMat = new THREE.MeshStandardMaterial({ color: map === 'neon' ? 0x191938 : 0x6b6f78, roughness: 0.95 });
+    const roofSet = pbrSet('roof', map, 0);
+    const roofMat = new THREE.MeshStandardMaterial({
+      map: roofSet.map, normalMap: roofSet.normalMap, roughnessMap: roofSet.roughnessMap, roughness: 0.97,
+    });
     perVariant.forEach((list, variant) => {
       if (!list.length) return;
+      const fSet = pbrSet('facade', map, variant);
       const facade = new THREE.MeshStandardMaterial({
-        map: buildingTex(map, variant), roughness: 0.92, metalness: 0.0, envMap, envMapIntensity: 0.30 * preset().env,
+        map: fSet.map, normalMap: fSet.normalMap, roughnessMap: fSet.roughnessMap,
+        normalScale: new THREE.Vector2(0.75, 0.75),
+        roughness: 0.94, metalness: 0.0, envMap, envMapIntensity: 0.34 * preset().env,
         emissive: map === 'neon' ? 0xffffff : 0x000000, emissiveIntensity: map === 'neon' ? 0.30 : 0,
-        emissiveMap: map === 'neon' ? buildingTex(map, variant) : null,
+        emissiveMap: map === 'neon' ? fSet.map : null,
       });
       const mesh = new THREE.InstancedMesh(box(1, 1, 1), facade, list.length);
       const roofs = new THREE.InstancedMesh(box(1.04, 0.5, 1.04), roofMat, list.length);
@@ -1022,6 +1469,7 @@
       const trunks = new THREE.InstancedMesh(cyl(0.14, 0.22, 2.6, 7), trunkMat, trunkSpots.length);
       const canopies = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.9, 1), leafMat, canopySpots.length);
       const canopies2 = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.35, 1), leafMat2, canopySpots.length);
+      const canopies3 = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.95, 1), leafMat, canopySpots.length);
       trunkSpots.forEach((t, i) => {
         const f = trackFrame(state, clamp(t.s, 0, state.raceLength), t.side * t.off / LANE_M);
         dummy.rotation.set(0, hash(t.seed) * 3, 0); dummy.scale.set(1, 1, 1);
@@ -1031,10 +1479,13 @@
         canopies.setMatrixAt(i, dummy.matrix);
         dummy.position.set(f.x + f.rightX * t.side * 0.8, f.y + 4.5 * sc, f.z + f.rightZ * t.side * 0.8); dummy.scale.set(sc, sc, sc); dummy.updateMatrix();
         canopies2.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(f.x - f.rightX * t.side * 0.9, f.y + 3.1 * sc, f.z - f.rightZ * t.side * 0.9); dummy.updateMatrix();
+        canopies3.setMatrixAt(i, dummy.matrix); // v13 copa em 3 camadas
       });
       trunks.castShadow = canopies.castShadow = true;
       trunks.frustumCulled = canopies.frustumCulled = canopies2.frustumCulled = false;
-      scene.add(trunks); scene.add(canopies); scene.add(canopies2);
+      canopies3.frustumCulled = false; canopies3.castShadow = true;
+      scene.add(trunks); scene.add(canopies); scene.add(canopies2); scene.add(canopies3);
     }
     if (palmSpots.length) {
       const palmTrunks = new THREE.InstancedMesh(cyl(0.13, 0.24, 5.6, 7), trunkMat, palmSpots.length);
@@ -1250,7 +1701,11 @@
             farSpots.push({ s: sAt, side, seed });
           }
         }
-        const farMat = new THREE.MeshStandardMaterial({ color: map === 'neon' ? 0x22262e : 0x93a5b2, roughness: 0.95 });
+        const farSet = pbrSet('facade', map, 3);
+        const farMat = new THREE.MeshStandardMaterial({
+          map: farSet.map, normalMap: farSet.normalMap, roughnessMap: farSet.roughnessMap,
+          color: map === 'neon' ? 0x8a8f9c : 0xb9c4cc, roughness: 0.95, // véu atmosférico na fileira do fundo
+        });
         const far = new THREE.InstancedMesh(box(1, 1, 1), farMat, farSpots.length);
         farSpots.forEach((t, i) => {
           const off = ROAD_HALF + 46 + hash(t.seed + 1) * 42;
@@ -1301,6 +1756,101 @@
       }
     }
 
+    // ---- v13.0 cenário mais denso (tudo fora do asfalto) ----
+    {
+      // fios entre postes (catenária simples por trecho, linhas instanciadas num draw só)
+      if (preset().detail > 0.5 && lampSpots.length > 4) {
+        const pts = [];
+        const bySide = { '-1': [], '1': [] };
+        for (const t of lampSpots) bySide[String(t.side)].push(t);
+        for (const side of [-1, 1]) {
+          const list = bySide[String(side)].sort((a, b) => a.s - b.s);
+          for (let i = 0; i + 1 < list.length; i++) {
+            const a = list[i], b = list[i + 1];
+            if (b.s - a.s > 60) continue;
+            // ponto do poste (recua do braço da luminária pra calçada)
+            const fa = trackFrame(state, clamp(a.s, 0, state.raceLength), side * (ROAD_HALF + 2.35) / LANE_M);
+            const fb = trackFrame(state, clamp(b.s, 0, state.raceLength), side * (ROAD_HALF + 2.35) / LANE_M);
+            for (const hOff of [0, -0.55]) {
+              let prev = null;
+              for (let j = 0; j <= 6; j++) {
+                const k = j / 6, sag = Math.sin(k * Math.PI) * 0.85;
+                const x = lerp(fa.x, fb.x, k), y = lerp(fa.y, fb.y, k) + 6.35 + hOff - sag, z = lerp(fa.z, fb.z, k);
+                if (prev) pts.push(prev[0], prev[1], prev[2], x, y, z);
+                prev = [x, y, z];
+              }
+            }
+          }
+        }
+        if (pts.length) {
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pts), 3));
+          const wires = new THREE.LineSegments(geo,
+            new THREE.LineBasicMaterial({ color: map === 'neon' ? 0x11141c : 0x2c2f33, transparent: true, opacity: 0.75 }));
+          wires.frustumCulled = false;
+          scene.add(wires);
+        }
+      }
+      // pontos de ônibus com abrigo de vidro, banco e placa (calçada)
+      const shelterFrame = new THREE.MeshStandardMaterial({ color: 0x39404e, metalness: 0.65, roughness: 0.45 });
+      const shelterGlass = new THREE.MeshStandardMaterial({ color: 0x9fc0cc, transparent: true, opacity: 0.38, roughness: 0.12, metalness: 0.3, envMap, envMapIntensity: 0.9 });
+      const busSignMat = new THREE.MeshBasicMaterial({ map: signTex('ÔNIBUS', '#2c6d8a') });
+      for (let sAt = 380, bi = 0; sAt < state.raceLength - 160; sAt += 560, bi++) {
+        const side = SEA_MAPS.includes(map) ? -1 : (bi % 2 ? 1 : -1);
+        if (hash(sAt * 3) < 0.25) continue;
+        const f = trackFrame(state, sAt, side * (ROAD_HALF + 3.15) / LANE_M);
+        const g = new THREE.Group();
+        for (const pz of [-2.6, 2.6]) {
+          const post = new THREE.Mesh(cyl(0.07, 0.07, 2.7, 8), shelterFrame);
+          post.position.set(side * 0.85, 1.35, pz); g.add(post);
+        }
+        const roof = new THREE.Mesh(box(2.1, 0.12, 6.0), shelterFrame);
+        roof.position.y = 2.78; roof.rotation.z = side * 0.10; roof.castShadow = true; g.add(roof);
+        const glass = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 1.9), shelterGlass);
+        glass.position.set(side * 0.85, 1.45, 0); glass.rotation.y = Math.PI / 2; g.add(glass);
+        const bench = new THREE.Mesh(box(0.5, 0.09, 4.6), new THREE.MeshStandardMaterial({ color: 0x7a5a3a, roughness: 0.9 }));
+        bench.position.set(side * 0.55, 0.62, 0); g.add(bench);
+        const signPost = new THREE.Mesh(cyl(0.05, 0.05, 3.1, 6), shelterFrame);
+        signPost.position.set(-side * 0.6, 1.55, 3.4); g.add(signPost);
+        const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.55), busSignMat);
+        sign.position.set(-side * 0.6, 3.05, 3.4); sign.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2; g.add(sign);
+        g.position.set(f.x, f.y + 0.14, f.z);
+        g.rotation.y = -f.h;
+        scene.add(g);
+      }
+      // arbustos e tufos de grama ao longo da calçada (instanciados, densidade do preset)
+      const shrubSpots = [], tuftSpots = [];
+      for (let sAt = 14; sAt < state.raceLength + 80; sAt += 13) {
+        for (const side of [-1, 1]) {
+          if (SEA_MAPS.includes(map) && side > 0) continue;
+          const seed = Math.floor(sAt / 13) * 61 + (side > 0 ? 17 : 0);
+          if (hash(seed) < 0.40 * preset().detail) shrubSpots.push({ s: sAt, side, seed });
+          if (hash(seed + 4) < 0.55 * preset().detail) tuftSpots.push({ s: sAt + 6, side, seed });
+        }
+      }
+      if (shrubSpots.length) {
+        const shrubs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.62, 1),
+          new THREE.MeshStandardMaterial({ color: map === 'mossoro' ? 0x7d8a44 : map === 'neon' ? 0x24382c : 0x40663e, roughness: 1 }), shrubSpots.length);
+        shrubSpots.forEach((t, i) => {
+          const f = trackFrame(state, clamp(t.s, 0, state.raceLength), t.side * (ROAD_HALF + 4.35 + hash(t.seed) * 1.6) / LANE_M);
+          dummy.position.set(f.x, f.y + 0.42, f.z); dummy.rotation.set(0, hash(t.seed) * 3, 0);
+          const sc = 0.7 + hash(t.seed + 1) * 0.9; dummy.scale.set(sc, sc * 0.78, sc); dummy.updateMatrix();
+          shrubs.setMatrixAt(i, dummy.matrix);
+        });
+        shrubs.frustumCulled = false; shrubs.castShadow = preset().shadow > 0; scene.add(shrubs);
+      }
+      if (tuftSpots.length && map !== 'neon') {
+        const tufts = new THREE.InstancedMesh(new THREE.ConeGeometry(0.34, 0.62, 6),
+          new THREE.MeshStandardMaterial({ color: map === 'mossoro' ? 0x9a8a4e : 0x4d7d42, roughness: 1 }), tuftSpots.length);
+        tuftSpots.forEach((t, i) => {
+          const f = trackFrame(state, clamp(t.s, 0, state.raceLength), t.side * (ROAD_HALF + 3.75 + hash(t.seed) * 1.1) / LANE_M);
+          dummy.position.set(f.x, f.y + 0.30, f.z); dummy.rotation.set((hash(t.seed) - 0.5) * 0.3, hash(t.seed) * 3, 0);
+          const sc = 0.8 + hash(t.seed + 2) * 1.1; dummy.scale.set(sc, sc, sc); dummy.updateMatrix();
+          tufts.setMatrixAt(i, dummy.matrix);
+        });
+        tufts.frustumCulled = false; scene.add(tufts);
+      }
+    }
     buildCityDetails(state, map);
     // setas de curva (chevrons luminosos fora da pista)
     chevrons = [];
@@ -1687,11 +2237,14 @@
     }
     if (sunLight) sunLight.intensity = theme.sunI * wNow.daylight * (1 - wNow.cloudCover * 0.28) * (1 - wNow.rain * 0.25);
     if (hemiLight) hemiLight.intensity = theme.hemiI * (0.82 + wNow.daylight * 0.28) * (1 - wNow.rain * 0.12);
-    if (roadMatRef) { // asfalto molhado reflete mais conforme umidade/chuva
-      roadMatRef.roughness = lerp(0.86, 0.26, wNow.wet);
-      roadMatRef.envMapIntensity = lerp(0.32, 1.15, wNow.wet) * preset().env;
+    for (const rm of (scene.userData.roadMats || [roadMatRef])) { if (!rm) continue;
+      // asfalto molhado reflete mais conforme umidade/chuva (todos os trechos)
+      rm.roughness = lerp(0.92, 0.28, wNow.wet);
+      rm.envMapIntensity = lerp(0.32, 1.20, wNow.wet) * preset().env;
     }
-    if (seaMatRef) { seaMatRef.roughness = lerp(0.16, 0.07, wNow.wet); if (seaMatRef.map) { seaMatRef.map.offset.x = (now / 24000) % 1; seaMatRef.map.offset.y = (now / 36000) % 1; } } // ondulação andando
+    if (seaMatRef) { seaMatRef.roughness = lerp(0.14, 0.05, wNow.wet);
+      if (seaMatRef.map) { seaMatRef.map.offset.x = (now / 24000) % 1; seaMatRef.map.offset.y = (now / 36000) % 1; }
+      if (seaMatRef.normalMap) { seaMatRef.normalMap.offset.x = (now / 17000) % 1; seaMatRef.normalMap.offset.y = (now / 23000) % 1; } } // ondulação + normal andando
 
     // jogador
     const myVariant = Math.max(0, state.cars.findIndex(c => c.id === state.saveCar));
@@ -1709,9 +2262,31 @@
         beam.position.set(0, 0.8, -2.1);
         beam.target.position.set(0, 0, -38);
         playerCar.add(beam); playerCar.add(beam.target);
+        // v13 feixe volumétrico leve (cone aditivo) — acende à noite/no túnel
+        const coneMat = new THREE.MeshBasicMaterial({
+          color: 0xf4ecd8, transparent: true, opacity: 0, depthWrite: false,
+          blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+        });
+        const cones = [];
+        for (const sd of [-1, 1]) {
+          const cone = new THREE.Mesh(new THREE.ConeGeometry(2.6, 17, 18, 1, true), coneMat);
+          cone.rotation.x = -Math.PI / 2 - 0.045;
+          cone.position.set(sd * 0.58, 0.62, -10.2);
+          cone.visible = false;
+          playerCar.add(cone); cones.push(cone);
+        }
+        playerCar.userData.beamCones = cones;
+        playerCar.userData.beamMat = coneMat;
       }
       scene.add(playerCar);
       playerKey = myVariant + '|' + state.saveColor + '|' + custKey;
+    }
+    if (playerCar.userData.beamMat) { // feixe só quando escurece (noite, túnel, chuva forte)
+      const darkK = state.map === 'neon' ? 1 : (wNow && wNow.rain > 0.45) ? 0.5 : 0;
+      const inTun = state.map === 'monaco' && lapPos >= 1752 && lapPos <= 2072;
+      const beamK = Math.max(darkK, inTun ? 0.85 : 0) * (preset().detail > 0.5 ? 1 : 0);
+      playerCar.userData.beamMat.opacity = 0.055 * beamK;
+      for (const c of playerCar.userData.beamCones || []) c.visible = beamK > 0;
     }
     const jumpLift = state.jumpLift !== undefined ? state.jumpLift : (state.jumpT > 0 ? Math.sin((0.85 - state.jumpT) / 0.85 * Math.PI) * 2.6 : 0);
     const pf = placeCar(playerCar, state, me.progress, me.lane, me.yaw || 0, me.steerVel || 0, me.speed, dt, jumpLift, me.pitch || 0, me.roll || 0);
@@ -1768,7 +2343,15 @@
     trafficPool.forEach((slot, i) => {
       const t = nearTraffic[i];
       if (!t) { slot.group.visible = false; return; }
-      ensureCar(slot, t.variant, t.color);
+      const tKind = t.kind || TRAFFIC_KINDS[(t.variant || 0) % TRAFFIC_KINDS.length];
+      const tKey = 'traffic|' + tKind + '|' + t.color;
+      if (slot.key !== tKey || !slot.car) {
+        if (slot.car) { slot.group.remove(slot.car); disposeGroup(slot.car); }
+        slot.car = buildTrafficCar(tKind, t.color);
+        slot.group.add(slot.car);
+        slot.group.userData = slot.car.userData;
+        slot.key = tKey;
+      }
       placeCar(slot.group, state, t.at, t.lane, t.dir < 0 ? Math.PI : (t.yaw || 0), 0, Math.abs(t.speed), dt, 0); // contramão vem de frente
       slot.group.visible = true;
     });
@@ -1970,17 +2553,134 @@
         cubeTimer = interval;
         if (updateCubeReflection(scene, pf.x, pf.y + 1.05, pf.z)) {
           applyReflection(playerCar, cubeRT.texture);
-          if (roadMatRef) roadMatRef.envMap = cubeRT.texture; // reflexo no asfalto molhado
+          for (const rm of (scene.userData.roadMats || [])) rm.envMap = cubeRT.texture; // reflexo no asfalto molhado
           if (seaMatRef) seaMatRef.envMap = cubeRT.texture;
         }
       }
     } else if (playerCar && playerCar.userData._dynRefl) {
       applyReflection(playerCar, null);
-      if (roadMatRef) roadMatRef.envMap = envMap;
+      for (const rm of (scene.userData.roadMats || [])) rm.envMap = envMap;
       if (seaMatRef) seaMatRef.envMap = envMap;
     }
     if (playerCar) playerCar.userData._dynRefl = cubeInRace;
-    renderer.render(scene, camera);
+    renderWithPost(scene, { speedK: clamp((me.speed - 170) / 170, 0, 1) });
+    return true;
+  }
+
+  // ---------- v13.0 pós-processamento de cinema (shader próprio) ----------
+  // Um passe em tela cheia sobre a cena renderizada num alvo (com MSAA no
+  // WebGL2 nos presets altos): bloom seletivo por luminância (sol, faróis,
+  // letreiros), vinheta de lente, grão de filme sutil, aberração cromática
+  // mínima nas bordas em alta velocidade, FXAA e profundidade de campo leve
+  // (tilt-shift) no showroom/pódio. Básico desliga tudo e renderiza direto.
+  function ensurePost() {
+    if (!preset().post || typeof THREE.WebGLRenderTarget !== 'function' || typeof THREE.ShaderMaterial !== 'function') return false;
+    if (postRT && postMat) return true;
+    try {
+      const size = new THREE.Vector2();
+      if (renderer.getDrawingBufferSize) renderer.getDrawingBufferSize(size);
+      const w = Math.max(2, size.x || canvasEl.width || 1280), h = Math.max(2, size.y || canvasEl.height || 720);
+      postRT = new THREE.WebGLRenderTarget(w, h, {
+        minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+        format: THREE.RGBAFormat, depthBuffer: true,
+      });
+      if (preset().msaa && renderer.capabilities && renderer.capabilities.isWebGL2) postRT.samples = preset().msaa;
+      postRT.texture.encoding = THREE.sRGBEncoding; // cena sai codificada como no canvas
+      postMat = new THREE.ShaderMaterial({
+        depthTest: false, depthWrite: false,
+        uniforms: {
+          tDiffuse: { value: postRT.texture },
+          uRes: { value: new THREE.Vector2(w, h) },
+          uTime: { value: 0 }, uStrength: { value: preset().post },
+          uSpeed: { value: 0 }, uDof: { value: 0 }, uFxaa: { value: 1 },
+        },
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+        fragmentShader: `
+          varying vec2 vUv;
+          uniform sampler2D tDiffuse; uniform vec2 uRes;
+          uniform float uTime, uStrength, uSpeed, uDof, uFxaa;
+          float lum(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
+          float hash21(vec2 p){ p = fract(p * vec2(234.34, 435.345)); p += dot(p, p + 34.23); return fract(p.x * p.y); }
+          vec3 fetch(vec2 uv){ return texture2D(tDiffuse, clamp(uv, 0.001, 0.999)).rgb; }
+          void main(){
+            vec2 uv = vUv;
+            vec2 d = uv - 0.5;
+            float r2 = dot(d, d);
+            vec2 px = 1.0 / uRes;
+            // aberração cromática mínima nas bordas, só em alta velocidade
+            float ca = (0.0016 * uSpeed + 0.00035) * uStrength;
+            vec3 col;
+            col.r = fetch(uv + d * ca).r;
+            col.g = fetch(uv).g;
+            col.b = fetch(uv - d * ca).b;
+            // FXAA leve: mistura com a média dos vizinhos onde há borda dura
+            if (uFxaa > 0.5) {
+              vec3 n = fetch(uv + vec2(0.0, px.y)), s2 = fetch(uv - vec2(0.0, px.y));
+              vec3 e = fetch(uv + vec2(px.x, 0.0)), w2 = fetch(uv - vec2(px.x, 0.0));
+              float lC = lum(col);
+              float lMin = min(lC, min(min(lum(n), lum(s2)), min(lum(e), lum(w2))));
+              float lMax = max(lC, max(max(lum(n), lum(s2)), max(lum(e), lum(w2))));
+              float edge = clamp((lMax - lMin) * 6.0, 0.0, 0.65);
+              col = mix(col, (n + s2 + e + w2) * 0.25, edge * 0.55);
+            }
+            // profundidade de campo leve (tilt-shift) no showroom/pódio
+            if (uDof > 0.01) {
+              float blurK = smoothstep(0.16, 0.52, abs(uv.y - 0.46)) * uDof;
+              vec3 acc = col; float wsum = 1.0;
+              for (int i = 0; i < 8; i++) {
+                float a = float(i) * 0.7853981;
+                vec2 off = vec2(cos(a), sin(a)) * px * (2.0 + blurK * 7.0);
+                acc += fetch(uv + off); wsum += 1.0;
+              }
+              col = mix(col, acc / wsum, blurK * 0.85);
+            }
+            // bloom seletivo: só o que passa do limiar de luminância floresce
+            vec3 bloom = vec3(0.0); float bw = 0.0;
+            for (int i = 0; i < 12; i++) {
+              float a = float(i) * 2.39996; // espiral de Vogel
+              float rad = (float(i) + 1.0) / 12.0;
+              vec2 off = vec2(cos(a), sin(a)) * rad * px * 26.0;
+              vec3 smp = fetch(uv + off);
+              float b = smoothstep(0.72, 1.0, lum(smp));
+              bloom += smp * b; bw += 1.0;
+            }
+            col += (bloom / bw) * 0.85 * uStrength;
+            // vinheta de lente + grão de filme sutil
+            col *= 1.0 - r2 * 0.62 * uStrength;
+            col += (hash21(uv * uRes + fract(uTime) * 371.0) - 0.5) * 0.028 * uStrength;
+            gl_FragColor = vec4(col, 1.0);
+          }`,
+      });
+      postScene = new THREE.Scene();
+      postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+      const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMat);
+      quad.frustumCulled = false;
+      postScene.add(quad);
+      return true;
+    } catch (e) { postRT = null; postMat = null; return false; }
+  }
+  function renderWithPost(sceneRef, opts) {
+    const o = opts || {};
+    // rede de segurança: se o fps cair, o pós cede antes da resolução
+    const wantPost = preset().post > 0 && quality > 0.55 && ensurePost();
+    postActive = !!wantPost;
+    if (!wantPost) { renderer.render(sceneRef, camera); return false; }
+    const size = new THREE.Vector2();
+    if (renderer.getDrawingBufferSize) renderer.getDrawingBufferSize(size);
+    if (size.x > 1 && (postRT.width !== size.x || postRT.height !== size.y)) {
+      postRT.setSize(size.x, size.y);
+      if (preset().msaa && renderer.capabilities && renderer.capabilities.isWebGL2) postRT.samples = preset().msaa;
+      postMat.uniforms.uRes.value.set(size.x, size.y);
+    }
+    postMat.uniforms.uTime.value = performance.now() / 1000;
+    postMat.uniforms.uStrength.value = preset().post;
+    postMat.uniforms.uSpeed.value = clamp(o.speedK || 0, 0, 1);
+    postMat.uniforms.uDof.value = o.dof ? preset().post : 0;
+    renderer.setRenderTarget(postRT);
+    renderer.render(sceneRef, camera);
+    renderer.setRenderTarget(null);
+    renderer.render(postScene, postCam);
+    postFrames++;
     return true;
   }
 
@@ -2088,7 +2788,7 @@
     camera.lookAt(0, 0.78, 0);
     if (Math.abs(camera.fov - 42) > 0.05) { camera.fov = 42; camera.updateProjectionMatrix(); }
     exposureCur = lerp(exposureCur, 1.0, 0.08); renderer.toneMappingExposure = exposureCur;
-    renderer.render(showScene, camera);
+    renderWithPost(showScene, { dof: true }); // profundidade de campo leve no estúdio
     return true;
   }
 
@@ -2133,19 +2833,25 @@
       renderer.shadowMap.enabled = preset().shadow > 0;
       applySize();
     }
-    if (rebuild) { builtMap = null; showScene = null; showKey = ''; showCar = null; cubeTimer = 0; } // cenário/sombras/reflexo do novo preset
+    if (rebuild) { builtMap = null; showScene = null; showKey = ''; showCar = null; cubeTimer = 0;
+      if (postRT && postRT.dispose) postRT.dispose(); postRT = null; postMat = null; postScene = null; } // cenário/sombras/reflexo/pós do novo preset
     if (!preset().cube && cubeRT) { if (cubeRT.dispose) cubeRT.dispose(); cubeRT = null; cubeCam = null; cubeRes = 0; }
   }
   function getDisplay() {
     return { resH: displayResH, preset: presetName, shadow: preset().shadow, particle: preset().particle,
       detail: preset().detail, fogFar: preset().fogFar,
       cube: preset().cube, cubeRace: preset().cubeRace, clearcoat: preset().clearcoat, weather: preset().weather,
+      tex: preset().tex, post: preset().post, msaa: preset().msaa,
       width: canvasEl ? canvasEl.width : 0, height: canvasEl ? canvasEl.height : 0 };
   }
   // Estado v10.0 pra testes/diagnóstico (reflexo, clima, exposição)
   function getFxState() {
     return {
-      preset: presetName, grade: GRADE.name, saturation: GRADE.saturation, warmth: GRADE.warmth, cubeRes, cubeUpdates, cubeInRace,
+      version: '13.0', preset: presetName, grade: GRADE.name, saturation: GRADE.saturation, warmth: GRADE.warmth, cubeRes, cubeUpdates, cubeInRace,
+      post: { strength: preset().post, active: postActive, frames: postFrames, msaa: preset().msaa },
+      textures: { size: preset().tex, cached: pbrCache.size, anisotropy: maxAniso() },
+      playerParts: playerCar ? playerCar.userData.partCount : null,
+      playerVertices: playerCar ? playerCar.userData.vertexCount : null,
       clearcoat: preset().clearcoat,
       playerClearcoat: playerCar ? (playerCar.userData.clearcoat || 0) : null,
       exposure: exposureCur, exposureTarget,
@@ -2154,11 +2860,12 @@
   }
   window.Race3D = {
     init, setDisplay, getDisplay, getFxState, paintMaterial, stepWeather, stepExposure, initWeather, CLIMATE, GRADE, THEMES,
+    buildCar, buildTrafficCar, pbrSet, TRAFFIC_KINDS, PRESETS,
     render,
     renderShowroom,
     resize: applySize,
     get supported() { return supported; },
     LANE_M, ROAD_HALF, elevAt, CAR_SHAPES, cameraBackDist: CAMERA_BACK,
-    decorClearance: { building: 3.4, sign: 4.6, tree: 4.4, lamp: 2.35, trafficLight: 2.6, chevron: 3.1, grandstand: 11.5, billboard: 7.4, viaductPillar: 3.6, hedge: 3.57, bench: 2.77, awning: 4.3, farBuilding: 36, lighthouse: 17.5, umbrella: 9.1, barrier: 0.9, yacht: 39.9, tunnelWall: 1.85, shrub: 3.85, plaza: 4.1, spire: 52, monument: 48, distBoard: 4.2, waterTower: 39.6, church: 34.5 },
+    decorClearance: { busStop: 2.1, shrub: 3.4, grassTuft: 3.2, wires: 2.35, building: 3.4, sign: 4.6, tree: 4.4, lamp: 2.35, trafficLight: 2.6, chevron: 3.1, grandstand: 11.5, billboard: 7.4, viaductPillar: 3.6, hedge: 3.57, bench: 2.77, awning: 4.3, farBuilding: 36, lighthouse: 17.5, umbrella: 9.1, barrier: 0.9, yacht: 39.9, tunnelWall: 1.85, shrub: 3.85, plaza: 4.1, spire: 52, monument: 48, distBoard: 4.2, waterTower: 39.6, church: 34.5 },
   };
 })();

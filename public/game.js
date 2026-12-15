@@ -20,6 +20,9 @@ const CARS = [
   { id: 'zenite',  name: 'Zênite Absoluto', price: 60000, top: 372, accel: 112, power: 980, weight: 1390, grip: 1.24, brake: 1.38, kind: 'Hipercarro de coleção', color: '#111111' },
 ];
 const COLORS = ['#ff2e88','#00e5ff','#ffd54a','#7c4dff','#00e676','#ff5722','#ffffff','#111111','#2979ff','#e040fb','#76ff03'];
+// v13.0 trânsito com modelos variados e cores reais de rua
+const TRAFFIC_KINDS = ['hatch','sedan','suv','pickup','hatch','sedan','suv','truck','sedan','bus'];
+const TRAFFIC_COLORS = ['#e8eaec','#c9ced4','#2a2d31','#6d7278','#8a1f24','#274b73','#3d5a44','#b8a888','#f0f0ee','#4a3a5e','#7d2e2e','#33566b'];
 const PRIZES = [800, 600, 450, 350, 250, 180, 120, 80];
 const MAPS = [
   { id: 'cidade', name: 'Cidade Ensolarada', icon: '🌆🏛️', circuit: 'Circuito Avenida Aurora', place: 'Distrito Central · América do Norte fictícia', pin: [-104.99, 39.74], climate: { temp: 27, humidity: 52, label: '☀️ Ensolarado' }, // lon/lat reais do pino
@@ -1618,8 +1621,9 @@ function startCountdown(sec) {
       at: 250 + i * 145 + Math.random() * 80,
       lane: oncoming ? -(0.75 + Math.random() * 1.15) : (Math.random() * 2 - 1) * 1.8,
       latVel: 0, yaw: oncoming ? Math.PI : 0, yawVel: 0,
-      color: COLORS[(i * 3 + 1) % COLORS.length],
+      color: TRAFFIC_COLORS[(i * 5 + 2) % TRAFFIC_COLORS.length],
       variant: i % CARS.length,
+      kind: TRAFFIC_KINDS[i % TRAFFIC_KINDS.length],
       speed: oncoming ? -(62 + Math.random() * 42) : 70 + Math.random() * 55,
       dir: oncoming ? -1 : 1,
       passed: false,
@@ -3448,6 +3452,8 @@ function applyDisplaySettings() {
       (d ? ` · sombras ${d.shadow || 'desligadas'} · partículas ×${d.particle}` +
         (d.cube ? ` · reflexo dinâmico ${d.cube}px${d.cubeRace ? ' na corrida' : ' no menu'}` : ' · sem reflexo dinâmico') +
         (d.clearcoat ? ` · pintura clearcoat` : '') +
+        (d.tex ? ` · texturas PBR ${d.tex}px` : '') +
+        (d.post ? ` · pós de cinema` : ' · sem pós-processamento') +
         (d.weather ? ` · clima dinâmico` : ' · clima fixo') : '');
   }
 }
