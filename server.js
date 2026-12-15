@@ -51,9 +51,10 @@ const clientsByCode = new Map(); // playerCode (AN-XXXXXX) -> conexão (presenç
 // com o login Google/Facebook de verdade (ver README).
 let nextId = 1;
 
-const RACE_LENGTH = 4200; // metros
+const LAP_LENGTH = 4200, RACE_LAPS = 2; // v9.0: +1 volta
+const RACE_LENGTH = LAP_LENGTH * RACE_LAPS; // metros (2 voltas)
 const MAPS = ['cidade', 'costa', 'neon', 'mossoro', 'barcelona', 'monaco', 'canberra']; // mapas jogáveis (cliente antigo cai pra cidade)
-const MAP_NAMES = { cidade: 'Cidade Ensolarada', costa: 'Costa Ensolarada', neon: 'Noite Neon', mossoro: 'Mossoró · Nova Betânia', barcelona: 'Barcelona · Eixample', monaco: 'Mônaco · Riviera', canberra: 'Canberra · Lago' };
+const MAP_NAMES = { cidade: 'Cidade Ensolarada', costa: 'Costa Ensolarada', neon: 'Noite Neon', mossoro: 'Mossoró', barcelona: 'Barcelona · Eixample', monaco: 'Mônaco · Riviera', canberra: 'Canberra · Lago' };
 const cleanMap = m => MAPS.includes(m) ? m : 'cidade';
 
 function makeCode() {
@@ -77,7 +78,7 @@ function raceState(room) {
   return {
     type: 'race_state',
     players: [...room.players.values()].map(p => ({
-      id: p.id, name: p.name, progress: Math.round(p.progress), speed: Math.round(p.speed),
+      id: p.id, name: p.name, progress: Math.round(p.progress), lap: Math.min(RACE_LAPS, Math.floor(Math.max(0, p.progress) / LAP_LENGTH) + 1), speed: Math.round(p.speed),
       lane: +p.lane.toFixed(2), car: p.car, color: p.color, finished: p.finished, place: p.place || null,
     })),
   };
@@ -109,7 +110,7 @@ wss.on('connection', (ws) => {
       if (me.room) leaveRoom(me);
       me.room = room; me.ready = false;
       room.players.set(me.id, me);
-      send(ws, { type: 'joined', code: room.code, id: me.id, host: me.host, raceLength: RACE_LENGTH, map: room.map || 'cidade' });
+      send(ws, { type: 'joined', code: room.code, id: me.id, host: me.host, raceLength: RACE_LENGTH, lapLength: LAP_LENGTH, laps: RACE_LAPS, map: room.map || 'cidade' });
       broadcast(room, lobbyState(room));
       broadcast(room, { type: 'system', text: `${me.name} entrou na sala.` }, me.id);
       return;
@@ -198,7 +199,7 @@ wss.on('connection', (ws) => {
       if (room.racing) return;
       room.racing = true; room.finished = []; room.startedAt = Date.now();
       for (const p of room.players.values()) { p.progress = 0; p.speed = 0; p.lane = 0; p.finished = false; p.place = null; }
-      broadcast(room, { type: 'race_countdown', seconds: 3, raceLength: RACE_LENGTH, map: room.map || 'cidade' });
+      broadcast(room, { type: 'race_countdown', seconds: 3, raceLength: RACE_LENGTH, lapLength: LAP_LENGTH, laps: RACE_LAPS, map: room.map || 'cidade' });
       setTimeout(() => { if (rooms.has(room.code)) broadcast(room, { type: 'race_start', at: Date.now(), map: room.map || 'cidade' }); }, 3000);
     } else if (msg.type === 'state') {
       if (!room.racing || me.finished) return;

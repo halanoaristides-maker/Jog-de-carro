@@ -2,12 +2,21 @@
 
 Jogo de corrida arcade com **dois modos**: **🤖 Offline** contra 7 bots (sem internet, dificuldade Fácil/Normal/Difícil) e **🌐 Multiplayer** de verdade — você cria uma sala, manda o código pros amigos, e todo mundo corre junto de qualquer celular ou computador, com chat em grupo, chat individual (DM), garagem, troca de cor e moedas por posição.
 
+## Versão 9.0 — 2 voltas, curvas fechadas, relevo e reflexo do sol
+
+- **Bugs corrigidos**: (1) cenário 2D aparecendo após cruzar a chegada — a desaceleração pós-linha agora continua no 3D até o pódio, sem resíduo 2D; (2) botão de voltar ao fim da corrida — agora **🏠 INÍCIO** leva pra tela inicial (só o carro) em offline, contra o relógio e multiplayer (no multiplayer também há VOLTAR AO LOBBY), com estado limpo.
+- **+1 volta**: corridas de **2 voltas** (8,4 km) no mesmo traçado, HUD VOLTA 1/2 → 2/2 com aviso na virada, minimapa do traçado, bots e multiplayer sincronizados (servidor envia `laps`/`lapLength` e a volta de cada piloto), chegada só na 2ª volta. Recorde contra o relógio recomeça na nova distância.
+- **Mapa renomeado**: título somente **Mossoró**, abaixo somente **Mossoró-RN · Brasil**.
+- **Mapa-múndi de verdade**: continentes reconhecíveis desenhados por coordenadas reais (lon/lat, sem copiar imagem de mapa) e cada pino no lugar real — Mossoró no RN, Barcelona na Espanha, Mônaco na Riviera, Canberra no sudeste da Austrália; circuitos fictícios em lugares plausíveis. Ao selecionar, o mapa dá **zoom suave no pino**.
+- **Gráficos pesados**: 6 curvas mais fechadas e variadas, pista que **sobe e desce** (ladeiras visíveis à frente, câmera acompanhando), **reflexo do sol** reforçado na pintura/vidro/cromo, brilho especular no asfalto e calçadas, mar/lago espelhado, sol estourando no céu, picos nevados, iluminação/sombras refinadas — respeitando preset e resolução escolhidos (Básico continua leve; Ultra pesa). Cenário construído por volta e reusado na 2ª, sem dobrar o custo.
+- **Câmera de terceira pessoa mais perto** do carro.
+
 ## Versão 8.0 — abertura minimalista, home só com o carro e 4 cidades novas
 
 - **Abertura:** só o nome do jogo, minimalista, em fundo preto (toque para começar desbloqueia áudio e horizontal).
 - **Tela inicial:** somente o carro girando no showroom; **Offline/Multiplayer** ficam na aba **Correr**; alteração de nome **somente** nas configurações ⚙️.
 - **4 circuitos novos** (7 no total, pinos no mapa-múndi nos lugares certos), desenhados por código e inspirados nas cidades — sem copiar imagens do Google Maps:
-  - **Mossoró · Nova Betânia (RN):** avenidas largas, comércios baixos com letreiros, palmeiras, arbustos de caatinga, caixa d'água e torre de igreja ao fundo, céu forte do sertão.
+  - **Mossoró (RN):** avenidas largas, comércios baixos com letreiros, palmeiras, arbustos de caatinga, caixa d'água e torre de igreja ao fundo, céu forte do sertão.
   - **Barcelona · Eixample:** quarteirões clássicos, praças octogonais com fonte, torres ao fundo, palmeiras e o Mediterrâneo ao lado.
   - **Mônaco · Riviera:** prédios altos colados, barreiras vermelho/branco, porto com iates e **túnel curto** com luzes internas.
   - **Canberra · Lago:** avenidas arborizadas, lago, torre-monumento e prédio branco com gramado no teto ao fundo, colinas verdes.
