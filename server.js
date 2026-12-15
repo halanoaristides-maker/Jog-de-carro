@@ -47,7 +47,8 @@ const rooms = new Map(); // code -> { code, players: Map(id->player), racing, st
 let nextId = 1;
 
 const RACE_LENGTH = 4200; // metros
-const MAPS = ['cidade', 'costa']; // mapas jogáveis (cliente antigo ignora o campo)
+const MAPS = ['cidade', 'costa', 'neon']; // mapas jogáveis (cliente antigo ignora o campo)
+const MAP_NAMES = { cidade: 'Cidade Europeia ao Entardecer', costa: 'Costa Ensolarada', neon: 'Noite Neon' };
 const cleanMap = m => MAPS.includes(m) ? m : 'cidade';
 
 function makeCode() {
@@ -121,7 +122,7 @@ wss.on('connection', (ws) => {
       if (room.racing) return;
       room.map = cleanMap(msg.map);
       broadcast(room, lobbyState(room));
-      broadcast(room, { type: 'system', text: `🗺️ Mapa da partida: ${room.map === 'costa' ? 'Costa Ensolarada' : 'Cidade Europeia ao Entardecer'}.` });
+      broadcast(room, { type: 'system', text: `🗺️ Mapa da partida: ${MAP_NAMES[room.map] || MAP_NAMES.cidade}.` });
     } else if (msg.type === 'ready') {
       me.ready = !!msg.ready;
       broadcast(room, lobbyState(room));
