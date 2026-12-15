@@ -1,4 +1,4 @@
-// Asfalto Neon Multiplayer — cliente (v8.0: menu showroom, mapa-múndi de circuitos,
+// Asfalto Neon Multiplayer — cliente (v9.0: 2 voltas, curvas fechadas e relevo, menu showroom, mapa-múndi de circuitos,
 // HUD estilo GT, câmera de cockpit, áudio de motor por marcha; corrida 3D WebGL via race3d.js,
 // com fallback canvas pseudo-3D se o WebGL/CDN falhar; sem build)
 // Visual original desenhado por código: cidade ensolarada, costa, noite neon, HUD arcade.
@@ -22,19 +22,19 @@ const CARS = [
 const COLORS = ['#ff2e88','#00e5ff','#ffd54a','#7c4dff','#00e676','#ff5722','#ffffff','#111111','#2979ff','#e040fb','#76ff03'];
 const PRIZES = [800, 600, 450, 350, 250, 180, 120, 80];
 const MAPS = [
-  { id: 'cidade', name: 'Cidade Ensolarada', icon: '🌆🏛️', circuit: 'Circuito Avenida Aurora', place: 'Distrito Central · Europa fictícia', pin: [51.5, 30],
+  { id: 'cidade', name: 'Cidade Ensolarada', icon: '🌆🏛️', circuit: 'Circuito Avenida Aurora', place: 'Distrito Central · América do Norte fictícia', pin: [-104.99, 39.74], // lon/lat reais do pino
     desc: 'Avenida larga de dia: prédios, palmeiras, semáforos, viadutos, arquibancadas e asfalto brilhando.' },
-  { id: 'costa', name: 'Costa Ensolarada', icon: '🏖️🌴', circuit: 'Circuito Costa do Farol', place: 'Litoral Sul · América fictícia', pin: [33.5, 66],
+  { id: 'costa', name: 'Costa Ensolarada', icon: '🏖️🌴', circuit: 'Circuito Costa do Farol', place: 'Litoral Sul · América do Sul fictícia', pin: [-56.16, -34.90],
     desc: 'Dia de sol, mar azul, praia, palmeiras, montanhas e ponte sobre a baía.' },
-  { id: 'neon', name: 'Noite Neon', icon: '🌃💜', circuit: 'Circuito Distrito Neon', place: 'Baía Leste · Ásia fictícia', pin: [79.5, 38],
+  { id: 'neon', name: 'Noite Neon', icon: '🌃💜', circuit: 'Circuito Distrito Neon', place: 'Baía Leste · Ásia fictícia', pin: [139.69, 35.69],
     desc: 'Cidade à noite: lua, estrelas, letreiros acesos e asfalto brilhando em ciano e rosa.' },
-  { id: 'mossoro', name: 'Mossoró · Nova Betânia', icon: '🌵☀️', circuit: 'Circuito Nova Betânia', place: 'Mossoró · RN · Brasil', pin: [34.5, 67],
-    desc: 'Avenidas largas do bairro Nova Betânia: canteiros, comércios baixos, palmeiras, vegetação de caatinga e céu forte do sertão potiguar.' },
-  { id: 'barcelona', name: 'Barcelona · Eixample', icon: '🏛️🌴', circuit: 'Circuito Eixample', place: 'Barcelona · Espanha', pin: [50.2, 27],
+  { id: 'mossoro', name: 'Mossoró', icon: '🌵☀️', circuit: 'Mossoró', place: 'Mossoró-RN · Brasil', pin: [-37.34, -5.19],
+    desc: 'Avenidas largas da cidade: canteiros, comércios baixos, palmeiras, vegetação de caatinga e céu forte do sertão potiguar.' },
+  { id: 'barcelona', name: 'Barcelona · Eixample', icon: '🏛️🌴', circuit: 'Circuito Eixample', place: 'Barcelona · Espanha', pin: [2.17, 41.39],
     desc: 'Quarteirões em grade com esquinas chanfradas, prédios clássicos, palmeiras, o Mediterrâneo ao lado e montanha ao fundo.' },
-  { id: 'monaco', name: 'Mônaco · Riviera', icon: '🛥️🏙️', circuit: 'Circuito Riviera de Mônaco', place: 'Mônaco · França · Riviera', pin: [53.6, 24.5],
+  { id: 'monaco', name: 'Mônaco · Riviera', icon: '🛥️🏙️', circuit: 'Circuito Riviera de Mônaco', place: 'Mônaco · França · Riviera', pin: [7.42, 43.74],
     desc: 'Circuito urbano apertado: prédios altos colados na pista, porto com iates, barreiras, zebras e um túnel curto.' },
-  { id: 'canberra', name: 'Canberra · Lago', icon: '🦘🌳', circuit: 'Circuito Capital do Lago', place: 'Canberra · Austrália', pin: [86, 74],
+  { id: 'canberra', name: 'Canberra · Lago', icon: '🦘🌳', circuit: 'Circuito Capital do Lago', place: 'Canberra · Austrália', pin: [149.13, -35.28],
     desc: 'Capital australiana: avenidas largas arborizadas, lago brilhante, monumentos, colinas verdes e céu amplo.' },
 ];
 const perfIndex = c => Math.round(120 + c.top * 1.05 + c.accel * 2.1 + c.power / Math.max(900, c.weight) * 260 + (c.grip - 0.9) * 180); // PP fictício
@@ -156,7 +156,8 @@ function renderGarage() {
 persist(); renderGarage();
 
 // ---------- conexão (protocolo inalterado) ----------
-let ws, myId = null, roomCode = null, isHost = false, lobbyPlayers = [], raceLength = 4200, roomMap = null;
+const LAP_LEN = 4200, RACE_LAPS = 2; // v9.0: +1 volta (2 voltas no mesmo traçado)
+let ws, myId = null, roomCode = null, isHost = false, lobbyPlayers = [], raceLength = LAP_LEN * RACE_LAPS, roomMap = null;
 const rivals = new Map(); // id -> {name, progress, speed, lane, color, finished, place}
 function connect() {
   // Na web/PWA/TWA o servidor é o próprio host da página. No app nativo
@@ -192,20 +193,27 @@ document.querySelectorAll('#tabs .tab').forEach(t => t.addEventListener('click',
 // ---------- escolha de mapa ----------
 // mapa-múndi estilizado (continentes simplificados desenhados por código,
 // arte original) com pinos nos 3 circuitos fictícios + cartão do circuito.
+// Continentes reconhecíveis em coordenadas reais (lon/lat, projeção
+// equirretangular desenhada por código — sem copiar imagem de mapa nenhum).
+// Pinos idem: cada circuito no lugar real do planeta.
 const WORLD_LAND = [
-  // América do Norte / Central
-  'M60,120 L150,70 L265,62 L330,95 L318,150 L272,178 L250,225 L218,262 L196,300 L178,262 L150,232 L108,218 L78,178 Z',
-  // América do Sul
-  'M232,318 L292,300 L338,338 L330,420 L292,478 L262,440 L240,378 Z',
-  // Europa
-  'M452,128 L512,92 L575,105 L560,150 L520,168 L492,150 L462,168 L448,148 Z',
-  // África
-  'M458,205 L545,190 L592,238 L575,340 L525,408 L482,352 L452,272 Z',
-  // Ásia
-  'M578,105 L700,70 L838,88 L905,140 L858,205 L790,218 L742,268 L700,225 L648,240 L612,190 L575,160 Z',
-  // Oceania
-  'M782,348 L868,332 L905,378 L852,420 L788,402 Z',
+  [[-168,66],[-140,70],[-125,71],[-110,68],[-95,69],[-85,66],[-80,62],[-65,50],[-55,47],[-65,44],[-70,42],[-74,39],[-76,35],[-80,32],[-81,26],[-84,30],[-89,29],[-94,29],[-97,26],[-97,22],[-94,18],[-90,21],[-87,21],[-88,16],[-83,9],[-79,9],[-83,15],[-90,14],[-95,16],[-102,18],[-105,20],[-110,24],[-114,29],[-117,33],[-122,37],[-124,46],[-130,54],[-145,60],[-158,58],[-165,60]], // América do Norte
+  [[-58,64],[-44,60],[-32,68],[-22,70],[-30,80],[-55,76],[-58,68]], // Groenlândia
+  [[-79,9],[-72,12],[-64,10],[-52,5],[-44,-3],[-35,-8],[-39,-15],[-40,-22],[-48,-26],[-52,-33],[-58,-39],[-62,-41],[-65,-45],[-67,-50],[-68,-55],[-71,-54],[-73,-44],[-73,-37],[-71,-30],[-70,-20],[-75,-15],[-79,-8],[-80,-4],[-77,4]], // América do Sul (Mossoró fica na protuberância do RN)
+  [[-9,37],[-2,37],[0,39],[3,42],[7,44],[10,44],[12,42],[14,42],[16,40],[18,40],[16,39],[15,38],[16,38],[13,41],[10,44],[13,45],[14,45],[19,42],[23,40],[23,37],[26,38],[28,41],[30,42],[28,45],[30,50],[28,55],[24,58],[21,60],[25,60],[30,60],[28,66],[20,70],[12,65],[5,60],[5,58],[8,57],[8,55],[5,53],[0,51],[-2,50],[-5,48],[-2,44],[-9,43]], // Europa (Iberia, Itália, Grécia, Escandinávia)
+  [[-5,50],[-3,53],[-5,55],[-3,58],[-1,57],[1,53],[1,51]], // Ilhas Britânicas
+  [[-6,35],[10,37],[20,32],[30,31],[34,28],[38,22],[43,12],[51,12],[48,5],[40,-5],[39,-15],[36,-22],[32,-28],[26,-34],[19,-35],[17,-28],[14,-18],[13,-10],[9,-1],[9,4],[-8,5],[-13,8],[-17,15],[-16,24],[-10,31]], // África
+  [[30,36],[36,36],[42,38],[48,30],[56,27],[61,25],[66,25],[72,20],[76,10],[80,13],[84,19],[88,22],[92,16],[98,10],[100,6],[103,2],[104,8],[107,12],[109,15],[106,20],[110,20],[114,22],[118,25],[122,30],[122,37],[127,40],[130,42],[135,45],[140,50],[142,55],[150,60],[160,65],[170,66],[178,66],[170,70],[150,72],[130,72],[110,74],[90,75],[70,72],[55,69],[45,68],[35,65],[30,60],[28,50],[30,42]], // Ásia
+  [[130,31],[133,34],[137,35],[140,36],[141,40],[142,44],[140,42],[139,38],[136,35],[132,33]], // Japão
+  [[95,5],[104,0],[110,-3],[119,-2],[126,-1],[131,-3],[136,-2],[141,-3],[146,-6],[150,-9],[147,-9],[142,-8],[136,-7],[131,-8],[126,-9],[119,-9],[112,-7],[105,-6],[98,2]], // Indonésia/Nova Guiné simplificado
+  [[113,-22],[114,-28],[115,-34],[118,-35],[124,-33],[130,-32],[133,-32],[136,-35],[138,-36],[140,-38],[145,-38],[150,-37],[153,-32],[153,-27],[151,-24],[149,-20],[146,-19],[143,-15],[142,-11],[142,-17],[140,-18],[136,-15],[136,-12],[132,-11],[130,-13],[126,-14],[122,-17],[118,-20],[114,-22]], // Austrália (Canberra no sudeste)
+  [[167,-46],[172,-41],[174,-37],[176,-38],[174,-41],[169,-46]], // Nova Zelândia
 ];
+const lonLatXY = ([lon, lat]) => [(lon + 180) / 360 * 100, (90 - lat) / 180 * 100]; // % no mapa
+const landPath = pts => pts.map(([lon, lat], i) => {
+  const [x, y] = lonLatXY([lon, lat]);
+  return (i === 0 ? 'M' : 'L') + (x * 10).toFixed(1) + ',' + (y * 5).toFixed(1);
+}).join(' ') + ' Z';
 let worldBuilt = false;
 function trackOutlinePath(w, h) {
   let pts; try { pts = trackPts; } catch (e) { pts = null; }
@@ -228,16 +236,19 @@ function renderMaps() {
     worldBuilt = true;
     const grid = Array.from({ length: 9 }, (_, i) =>
       `<line x1="${(i + 1) * 100}" y1="0" x2="${(i + 1) * 100}" y2="500"/><line x1="0" y1="${(i + 1) * 50}" x2="1000" y2="${(i + 1) * 50}"/>`).join('');
-    wm.innerHTML = `<svg viewBox="0 0 1000 500" preserveAspectRatio="none" aria-hidden="true">
+    wm.innerHTML = `<div id="worldInner"><svg viewBox="0 0 1000 500" preserveAspectRatio="none" aria-hidden="true">
       <g stroke="rgba(140,190,235,.16)" stroke-width="1">${grid}</g>
-      ${WORLD_LAND.map(d => `<path d="${d}" fill="rgba(96,150,196,.55)" stroke="rgba(190,225,255,.75)" stroke-width="2" stroke-linejoin="round"/>`).join('')}
-    </svg>` + MAPS.map(m => `
-      <button class="mapPin" data-map="${m.id}" style="left:${m.pin[0]}%;top:${m.pin[1]}%" aria-label="${esc(m.circuit)}">
+      ${WORLD_LAND.map(pts => `<path d="${landPath(pts)}" fill="rgba(96,150,196,.55)" stroke="rgba(190,225,255,.75)" stroke-width="2" stroke-linejoin="round"/>`).join('')}
+    </svg>` + MAPS.map(m => { const [px, py] = lonLatXY(m.pin); return `
+      <button class="mapPin" data-map="${m.id}" style="left:${px}%;top:${py}%" aria-label="${esc(m.circuit)}">
         <span class="pinName">${esc(m.circuit.replace('Circuito ', ''))}</span><span class="pinDot"></span>
-      </button>`).join('');
+      </button>`; }).join('') + '</div>';
     wm.querySelectorAll('.mapPin').forEach(el => { el.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); selectMap(el.dataset.map); }; el.addEventListener('pointerup', ev => { ev.stopPropagation(); }); });
   }
   if (wm) wm.querySelectorAll('.mapPin').forEach(el => el.classList.toggle('sel', el.dataset.map === currentMap));
+  const wi = $('worldInner'); // zoom suave no pino selecionado (lugar real)
+  if (wi) { const sel = MAPS.find(x => x.id === currentMap); const [zx, zy] = sel ? lonLatXY(sel.pin) : [50, 50];
+    wi.style.transformOrigin = zx + '% ' + zy + '%'; wi.style.transform = 'scale(1.5)'; }
   const m = MAPS.find(x => x.id === currentMap) || MAPS[0];
   const cc = $('circuitCard');
   if (cc) {
@@ -245,15 +256,15 @@ function renderMaps() {
     cc.innerHTML = `
       <div class="ccKicker">${m.icon} Circuito selecionado</div>
       <h3>${esc(m.circuit)}</h3>
-      <div class="ccPlace">${esc(m.place)} · ${esc(m.name)}</div>
+      <div class="ccPlace">${esc(m.place)}</div>
       <svg class="ccTrack" viewBox="0 0 300 110" aria-hidden="true">
         <path d="${trackOutlinePath(300, 110)}" fill="none" stroke="rgba(255,255,255,.92)" stroke-width="5" stroke-linecap="round"/>
         <path d="${trackOutlinePath(300, 110)}" fill="none" stroke="#26304a" stroke-width="2.4" stroke-linecap="round"/>
       </svg>
       <div class="ccStats">
         <div><b>${(raceLength / 1000).toFixed(1).replace('.', ',')} km</b><small>Distância</small></div>
-        <div><b>4</b><small>Curvas</small></div>
-        <div><b>5</b><small>Faixas</small></div>
+        <div><b>${RACE_LAPS}</b><small>Voltas</small></div>
+        <div><b>6</b><small>Curvas</small></div>
         <div><b>8</b><small>Pilotos</small></div>
       </div>
       <p>${esc(m.desc)}</p>
@@ -376,7 +387,7 @@ function handle(m) {
   if (m.type === 'welcome') myId = m.id;
   else if (m.type === 'error') alert(m.message);
   else if (m.type === 'joined') {
-    roomCode = m.code; isHost = m.host; raceLength = m.raceLength;
+    roomCode = m.code; isHost = m.host; raceLength = m.raceLength || LAP_LEN * (m.laps || RACE_LAPS);
     if (m.map) { roomMap = m.map; currentMap = m.map; }
     showTab('jogar'); $('menuCard').classList.add('hidden'); $('lobbyCard').classList.remove('hidden'); $('chatCard').classList.remove('hidden');
     $('roomCode').textContent = m.code;
@@ -414,7 +425,7 @@ function handle(m) {
   }
   else if (m.type === 'race_invite') showRaceInvite(m);
   else if (m.type === 'dm_code') receiveFriendDm(m);
-  else if (m.type === 'race_countdown') { if (m.map) { currentMap = m.map; renderMaps(); } startCountdown(m.seconds); }
+  else if (m.type === 'race_countdown') { if (m.map) { currentMap = m.map; renderMaps(); } if (m.raceLength) raceLength = m.raceLength; startCountdown(m.seconds); }
   else if (m.type === 'race_start') { if (m.map) currentMap = m.map; beginRace(); }
   else if (m.type === 'race_state') { for (const p of m.players) if (p.id !== myId) rivals.set(p.id, p); }
   else if (m.type === 'player_finished') chatLine(`🏁 ${esc(m.name)} terminou em ${m.place}º!`, 'sys');
@@ -501,7 +512,7 @@ const LANE_MAX = 2.2;    // pista larga (v4.0): 5 faixas, lane vai de -2.2 a 2.2
 const me = { progress: 0, speed: 0, lane: 0, nitro: 50, tilt: 0, steerVel: 0, latVel: 0, yaw: 0, yawVel: 0, gear: 1, rpm: 0.24, pitch: 0, roll: 0, jumpH: 0, jumpVy: 0, slip: 0, throttle: 0 };
 let traffic = [], lastT = 0, sendTimer = 0, finishedSent = false;
 let raceStartAt = 0, raceElapsed = 0, shake = 0, fovKick = 0;
-let countdownStartAt = 0, countdownTotal = 3, lastPlace = 1, lastPopupAt = 0, lastFireworkAt = 0, coolShown = false, wasDrifting = false;
+let countdownStartAt = 0, countdownTotal = 3, lastPlace = 1, lastLap = 1, lastPopupAt = 0, lastFireworkAt = 0, coolShown = false, wasDrifting = false;
 const particles = [], popups = [];
 
 const hash = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
@@ -520,16 +531,20 @@ const lerp = (a, b, t) => a + (b - a) * t;
 // Mesmo traçado nos 2 mapas. Curvas bem definidas (entrada/saída suaves),
 // resto é reta pra acelerar. A geometria (heading/x/y) é pré-computada e
 // alimenta o desenho da pista, a força centrífuga, as setas e o minimapa.
-const TRACK_LEN = 4200; // metros do traçado desenhado (escala se raceLength mudar)
-const TRACK_CURVES = [ // [início, fim, direção (+1 direita / -1 esquerda), curvatura rad/m]
-  [620, 980, 1, 0.0030],
-  [1420, 1780, -1, 0.0032],
-  [2180, 2580, 1, 0.0036],
-  [3020, 3380, -1, 0.0030],
+const TRACK_LEN = LAP_LEN; // metros de UMA volta; a corrida repete o traçado (2 voltas)
+const TRACK_CURVES = [ // [início, fim, direção (+1 direita / -1 esquerda), curvatura rad/m] — v9: mais fechadas e variadas
+  [520, 840, 1, 0.0042],
+  [1080, 1380, -1, 0.0046],
+  [1620, 1980, 1, 0.0052],
+  [2240, 2540, -1, 0.0044],
+  [2820, 3140, 1, 0.0048],
+  [3440, 3760, -1, 0.0042],
 ];
+const lapPos = s => ((s % LAP_LEN) + LAP_LEN) % LAP_LEN; // posição dentro da volta
+const lapOf = s => clamp(Math.floor(Math.max(0, s) / LAP_LEN) + 1, 1, RACE_LAPS);
 const smooth01 = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
-function curvatureAt(s) { // s em metros da corrida
-  const m = clamp(s, 0, raceLength) * TRACK_LEN / raceLength;
+function curvatureAt(s) { // s em metros da corrida (repete a cada volta)
+  const m = lapPos(s);
   let k = 0;
   for (const [a, b, dir, peak] of TRACK_CURVES)
     if (m > a - 90 && m < b + 90) k += dir * peak * smooth01((m - a) / 90) * smooth01((b - m) / 90);
@@ -540,12 +555,12 @@ const trackPts = []; // {x, y, h} a cada 10 m do traçado desenhado
   let x = 0, y = 0, h = 0;
   for (let m = 0; m <= TRACK_LEN; m += 10) {
     trackPts.push({ x, y, h });
-    const k = curvatureAt(m * raceLength / TRACK_LEN);
+    const k = curvatureAt(m);
     h += k * 10; x += Math.sin(h) * 10; y += Math.cos(h) * 10;
   }
 }
-function trackPoint(s, out) { // s em metros da corrida → ponto do traçado
-  const m = clamp(s, 0, raceLength) * TRACK_LEN / raceLength;
+function trackPoint(s, out) { // s em metros da corrida → ponto do traçado (volta atual)
+  const m = lapPos(s);
   const i = Math.min(trackPts.length - 2, Math.floor(m / 10)), f = m / 10 - i;
   const a = trackPts[i], b = trackPts[i + 1];
   out.x = a.x + (b.x - a.x) * f; out.y = a.y + (b.y - a.y) * f; out.h = a.h + (b.h - a.h) * f;
@@ -553,9 +568,10 @@ function trackPoint(s, out) { // s em metros da corrida → ponto do traçado
 }
 const _tp0 = {}, _tp1 = {};
 function lateralAhead(s, dist) { // desvio lateral (m) do traçado a `dist` metros à frente
-  trackPoint(s, _tp0); trackPoint(s + dist, _tp1);
-  const dx = _tp1.x - _tp0.x, dy = _tp1.y - _tp0.y;
-  return dx * Math.cos(_tp0.h) - dy * Math.sin(_tp0.h);
+  // integra a curvatura (funciona atravessando a linha de largada entre voltas)
+  let h = 0, x = 0, y = 0; const step = 10;
+  for (let d = 0; d < dist; d += step) { h += curvatureAt(s + d) * step; x += Math.sin(h) * step; y += Math.cos(h) * step; }
+  return x;
 }
 
 // ---------- obstáculos + nitro na pista (determinísticos por mapa) ----------
@@ -568,9 +584,11 @@ function buildTrackItems() {
   const rnd = seededRng(seedBase + raceLength);
   obstacles = []; nitroPickups = [];
   for (let at = 380; at < raceLength - 260; at += 165 + rnd() * 115) {
+    if (lapPos(at) < 200 || lapPos(at) > LAP_LEN - 220) continue; // nada colado na linha de largada/chegada
     obstacles.push({ at: Math.round(at), lane: (rnd() * 2 - 1) * 1.75, type: OBSTACLE_TYPES[Math.floor(rnd() * OBSTACLE_TYPES.length)], hit: false, seed: Math.floor(rnd() * 997) });
   }
   for (let at = 300; at < raceLength - 180; at += 230 + rnd() * 150) {
+    if (lapPos(at) < 160 || lapPos(at) > LAP_LEN - 180) continue;
     nitroPickups.push({ at: Math.round(at), lane: (rnd() * 2 - 1) * 1.85, taken: false, seed: Math.floor(rnd() * 997) });
   }
 }
@@ -1490,6 +1508,22 @@ function stopMenuLoop() {
   document.body.classList.remove('showroom3d');
 }
 function hideResults() { $('results').classList.add('hidden'); startMenuLoop(false); }
+// v9.0: voltar pra tela inicial de verdade (antes o MENU só escondia o pódio
+// e o jogador ficava preso na aba/estado da corrida). Limpa todo o estado.
+function goHome() {
+  racing = false; countdownOn = false; finishing = false; soloMode = false; offlineMode = false;
+  $('results').classList.add('hidden');
+  $('hud').classList.add('hidden'); $('touch').classList.add('hidden');
+  const fb = $('finishBanner'); if (fb) fb.classList.add('hidden');
+  const cd = $('countdown'); if (cd) cd.classList.add('hidden');
+  const lights = $('startLights'); if (lights) lights.classList.add('hidden');
+  particles.length = 0; popups.length = 0;
+  ctx.clearRect(0, 0, canvas.width, canvas.height); // nenhum resíduo 2D sobre o showroom
+  engineStop(); setMusicMode('menu');
+  exitRaceMode();
+  showTab('inicio');
+  startMenuLoop(false);
+}
 
 // ---------- corrida ----------
 function startCountdown(sec) {
@@ -1508,7 +1542,7 @@ function startCountdown(sec) {
     speed: 70 + Math.random() * 50,
     passed: false,
   }));
-  popups.length = 0; lastPlace = 1; coolShown = false; lastFireworkAt = 0;
+  popups.length = 0; lastPlace = 1; lastLap = 1; coolShown = false; lastFireworkAt = 0;
   perfScale = isCoarse() ? 0.85 : 1; frameEmaMs = 16; frameCount = 0; goodFrames = 0;
   enterRaceMode();
   setMusicMode('race'); engineStart();
@@ -1529,7 +1563,7 @@ function beginRace() { countdownOn = false; racing = true; lastT = performance.n
 function startSolo() { // treino solo contra o relógio (sem sala, não mexe no multiplayer)
   if (roomCode || racing || countdownOn) return;
   save.name = save.name || 'Piloto'; persist();
-  soloMode = true; currentMap = save.map; raceLength = 4200; renderMaps();
+  soloMode = true; currentMap = save.map; raceLength = LAP_LEN * RACE_LAPS; renderMaps();
   startCountdown(3);
   setTimeout(() => { if (soloMode) beginRace(); }, 3000);
 }
@@ -1542,9 +1576,9 @@ function resultsPanel(title, sub, rowsHtml, prize, bestHtml, buttonsHtml) {
 function showSoloResults() {
   finishing = false;
   const timeMs = raceElapsed;
-  const prevBest = save.bestSolo || null;
+  const prevBest = save.bestSolo2 || null; // v9: recorde das 2 voltas
   const isRecord = !prevBest || timeMs < prevBest;
-  if (isRecord) save.bestSolo = Math.round(timeMs);
+  if (isRecord) save.bestSolo2 = Math.round(timeMs);
   const prize = 200 + (isRecord && prevBest ? 300 : 0);
   save.coins += prize; const xpHtml = awardRaceXP(1, 1, 'solo'); persist();
   engineStop(); setMusicMode('menu'); sfxFanfare(); setTimeout(sfxCoin, 650);
@@ -1553,13 +1587,13 @@ function showSoloResults() {
     `<div class="resRow me"><span class="rk">⭐</span>${esc(save.name || 'Você')}<span class="tm">${fmtTime(timeMs)}${isRecord ? ' 🏆' : ''}</span></div>`,
     prize,
     (prevBest && !isRecord ? `<div class="resBest">Seu recorde: ${fmtTime(prevBest)}</div>` : (isRecord ? '<div class="resBest">🏆 Novo recorde pessoal!</div>' : '')) + xpHtml,
-    `<button class="primary" id="againBtn">CORRER DE NOVO</button><button class="ghost" id="menuBtn" style="margin-top:0">MENU</button>`);
+    `<button class="primary" id="againBtn">CORRER DE NOVO</button><button class="ghost" id="menuBtn" style="margin-top:0">🏠 INÍCIO</button>`);
   const _fb = $('finishBanner'); if (_fb) _fb.classList.add('hidden');
   $('results').classList.remove('hidden');
   $('hud').classList.add('hidden'); $('touch').classList.add('hidden');
   soloMode = false; exitRaceMode(); startMenuLoop(true);
   $('againBtn').onclick = () => { $('results').classList.add('hidden'); startSolo(); };
-  $('menuBtn').onclick = hideResults;
+  $('menuBtn').onclick = goHome;
 }
 
 // ---------- modo OFFLINE contra bots (sem servidor) ----------
@@ -1573,7 +1607,7 @@ function startOffline() {
   if (racing || countdownOn) return;
   if (roomCode) return alert('Você está numa sala multiplayer. Saia da sala pra jogar offline contra bots.');
   save.name = save.name || 'Piloto'; persist();
-  soloMode = false; offlineMode = true; currentMap = save.map; raceLength = 4200; renderMaps();
+  soloMode = false; offlineMode = true; currentMap = save.map; raceLength = LAP_LEN * RACE_LAPS; renderMaps();
   const diff = DIFFICULTY[save.difficulty] || DIFFICULTY.normal;
   const myIdx = Math.max(0, CARS.findIndex(c => c.id === save.car));
   bots = BOT_NAMES.map((name, i) => {
@@ -1708,14 +1742,14 @@ function showOfflineResults() {
     rows.map((r, i) => `<div class="resRow ${r.me ? 'me' : ''}"><span class="rk">${i + 1}º</span>${esc(r.name)}${r.me ? ' ⭐' : ''}<span class="tm">${r.finishMs ? fmtTime(r.finishMs) : Math.floor(r.progress) + ' m'}</span></div>`).join(''),
     prize,
     `<div class="resBest">Seu tempo: ${fmtTime(raceElapsed)} · Nível ${levelInfo(save.xp).level}</div>` + xpHtml,
-    `<button class="primary" id="againBtn">CORRER DE NOVO</button><button class="ghost" id="menuBtn" style="margin-top:0">MENU</button>`);
+    `<button class="primary" id="againBtn">CORRER DE NOVO</button><button class="ghost" id="menuBtn" style="margin-top:0">🏠 INÍCIO</button>`);
   const _fb = $('finishBanner'); if (_fb) _fb.classList.add('hidden');
   $('results').classList.remove('hidden');
   $('hud').classList.add('hidden'); $('touch').classList.add('hidden');
   offlineMode = false; exitRaceMode(); startMenuLoop(true);
   spawnConfetti(canvas.width, canvas.height);
   $('againBtn').onclick = () => { $('results').classList.add('hidden'); startOffline(); };
-  $('menuBtn').onclick = hideResults;
+  $('menuBtn').onclick = goHome;
 }
 
 function myPlace() {
@@ -1748,10 +1782,10 @@ function buildMinimapBg(w, h) {
   g.lineJoin = g.lineCap = 'round';
   for (const [lw, col] of [[9, 'rgba(255,255,255,.85)'], [5, '#26304a']]) {
     g.strokeStyle = col; g.lineWidth = lw; g.beginPath();
-    for (let s = 0; s <= raceLength; s += 20) { const [x, y] = xy(s); s === 0 ? g.moveTo(x, y) : g.lineTo(x, y); }
+    for (let s = 0; s <= LAP_LEN; s += 20) { const [x, y] = xy(s); s === 0 ? g.moveTo(x, y) : g.lineTo(x, y); }
     g.stroke();
   }
-  const [sx, sy] = xy(0), [fx, fy] = xy(raceLength);
+  const [sx, sy] = xy(0), [fx, fy] = xy(LAP_LEN - 1); // largada/chegada na mesma linha (2 voltas)
   g.fillStyle = '#00e676'; g.beginPath(); g.arc(sx, sy, 5, 0, 7); g.fill();
   g.fillStyle = '#fff'; g.strokeStyle = '#111'; g.lineWidth = 1.5;
   g.beginPath(); g.arc(fx, fy, 5.5, 0, 7); g.fill(); g.stroke();
@@ -1773,7 +1807,7 @@ function drawMinimap() {
   minimapCtx.fillStyle = '#ffd54a'; minimapCtx.strokeStyle = '#fff'; minimapCtx.lineWidth = 2.2;
   minimapCtx.beginPath(); minimapCtx.arc(mx, my, 6.5, 0, 7); minimapCtx.fill(); minimapCtx.stroke();
 }
-const hudEls = { pos: $('hudPos'), dist: $('hudDist'), speed: $('hudSpeed'), gear: $('hudGear'), rpmFill: $('rpmFill'), pct: $('hudPct'), time: $('hudTime'), nitroFill: $('nitroFill'), nitroBar: $('nitroBar'), ranking: $('ranking') };
+const hudEls = { lap: $('hudLapTxt'), pos: $('hudPos'), dist: $('hudDist'), speed: $('hudSpeed'), gear: $('hudGear'), rpmFill: $('rpmFill'), pct: $('hudPct'), time: $('hudTime'), nitroFill: $('nitroFill'), nitroBar: $('nitroBar'), ranking: $('ranking') };
 const hudCache = {}; let lastHudAt = 0;
 function spawnParticle(p) { if (particles.length < 170) particles.push(p); }
 function burstSparks(x, y, n) {
@@ -2001,6 +2035,8 @@ function loop(t) {
       }
     }
     if (!coolShown && me.speed > 285) { coolShown = true; spawnPopup('COOL!', '#ffd54a'); }
+    const lapNow = lapOf(me.progress);
+    if (lapNow > lastLap && me.progress < raceLength) { lastLap = lapNow; spawnPopup('VOLTA ' + lapNow + ' 🏁', '#ffd54a'); sfxBeep(true); }
     const placeNow = myPlace();
     if (placeNow < lastPlace && raceElapsed > 2500) spawnPopup(placeNow === 1 ? 'LÍDER! 👑' : 'ULTRAPASSOU!', '#76ff03');
     lastPlace = placeNow;
@@ -2065,7 +2101,9 @@ function loop(t) {
     const place = myPlace();
     const posHtml = `${place}<small>/${rivals.size + 1}</small>`;
     if (hudCache.pos !== posHtml) { hudEls.pos.innerHTML = posHtml; hudCache.pos = posHtml; }
-    const pct = clamp(me.progress / raceLength * 100, 0, 100);
+    const lapTxt = lapOf(me.progress) + '/' + RACE_LAPS;
+    if (hudEls.lap && hudCache.lap !== lapTxt) { hudEls.lap.textContent = lapTxt; hudCache.lap = lapTxt; }
+    const pct = clamp(lapPos(me.progress) / LAP_LEN * 100, 0, 100);
     const pctTxt = pct.toFixed(0) + '%';
     if (hudEls.pct && hudCache.pct !== pctTxt) { hudEls.pct.textContent = pctTxt; hudCache.pct = pctTxt; }
     const spdTxt = String(Math.round(me.speed));
@@ -2565,10 +2603,10 @@ function draw(usingNitro) {
   const neon = currentMap === 'neon';
   const W = canvas.width, H = canvas.height;
   if (!W || !H) return;
-  if ((racing || countdownOn) && window.Race3D && Race3D.supported) {
+  if ((racing || countdownOn || finishing) && window.Race3D && Race3D.supported) { // v9: finishing também é 3D (antes caía no cenário 2D após a chegada)
     const ok = Race3D.render({
       map: currentMap, me, rivals: [...rivals.values()], traffic, obstacles, nitroPickups,
-      raceLength, trackPoint, curvatureAt, cars: CARS, saveCar: save.car, saveColor: save.color, custom: save.custom, jumpLift: me.jumpH || 0,
+      raceLength, lapLength: LAP_LEN, laps: RACE_LAPS, trackPoint, curvatureAt, cars: CARS, saveCar: save.car, saveColor: save.color, custom: save.custom, jumpLift: me.jumpH || 0,
       usingNitro: !!usingNitro, braking: brakingNow, jumpT, shake, racing,
       countdown: countdownOn, cameraMode: save.camera,
       countdownK: countdownOn ? clamp((performance.now() - countdownStartAt) / (countdownTotal * 1000), 0, 1) : 1,
@@ -2577,10 +2615,15 @@ function draw(usingNitro) {
     sparkBurst3d = null;
     if (ok) { document.body.classList.add('racing3d'); drawOverlayFx(usingNitro); return; }
   }
+  if (!racing && !countdownOn && !finishing) { // menu/pódio: nada de cenário 2D residual
+    document.body.classList.remove('racing3d');
+    if (!document.body.classList.contains('showroom3d')) ctx.clearRect(0, 0, W, H);
+    return;
+  }
   document.body.classList.remove('racing3d');
   const speedK = clamp(me.speed / 320, 0, 1);
   // relevo: o horizonte sobe/desce com as colinas da pista
-  const hill = Math.sin(me.progress / 520) * H * 0.030 + Math.sin(me.progress / 211 + 1.7) * H * 0.010;
+  const hill = Math.sin(me.progress * 6.2832 * 2 / LAP_LEN) * H * 0.052 + Math.sin(me.progress * 6.2832 * 5 / LAP_LEN + 1.7) * H * 0.020; // sobe e desce (v9)
   const horizon = H * 0.365 + hill; // câmera mais baixa e perto do carro = mais 3D
   const curve = lateralAhead(me.progress, 300) * W * 0.0016; // reta = 0; curva = desvio real do traçado
   const shX = shake ? (Math.random() * 2 - 1) * shake * 9 : 0;
@@ -2880,7 +2923,7 @@ function draw(usingNitro) {
     pushDrawable('fortress', fortressDist, { side: -1 });
   const bridgeDist = 1050 - (me.progress % 1050);
   if (bridgeDist < VIEW && me.progress + bridgeDist < raceLength + 200) pushDrawable('bridge', bridgeDist);
-  const finishDist = raceLength - me.progress;
+  const finishDist = LAP_LEN - lapPos(me.progress); // pórtico a cada volta; chegada só na 2ª
   if (finishDist > -6 && finishDist < VIEW) pushDrawable('finish', finishDist);
   for (const o of obstacles) { const d = o.at - me.progress; if (!o.hit && d > -10 && d < VIEW) pushDrawable('obstacle', d, { lane: o.lane, obstacleType: o.type, seed: o.seed }); }
   for (const pk of nitroPickups) { const d = pk.at - me.progress; if (!pk.taken && d > -8 && d < VIEW) pushDrawable('pickup', d, { lane: pk.lane, seed: pk.seed }); }
@@ -3228,13 +3271,14 @@ function showResults(results) {
     results.map(r => `<div class="resRow ${r.id === myId ? 'me' : ''}"><span class="rk">${r.place}º</span>${esc(r.name)}${r.id === myId ? ' ⭐' : ''}<span class="tm">${r.timeMs ? fmtTime(r.timeMs) : ''}</span></div>`).join(''),
     prize,
     (mine ? `<div class="resBest">Você chegou em ${mine.place}º${mine.timeMs ? ' · ' + fmtTime(mine.timeMs) : ''} · Nível ${levelInfo(save.xp).level}</div>` : '') + xpHtml,
-    `<button class="primary" id="menuBtn">VOLTAR AO LOBBY</button>`);
+    `<button class="primary" id="againBtn">🏠 INÍCIO</button><button class="ghost" id="menuBtn" style="margin-top:0">VOLTAR AO LOBBY</button>`);
   const _fb = $('finishBanner'); if (_fb) _fb.classList.add('hidden');
   $('results').classList.remove('hidden');
   $('hud').classList.add('hidden'); $('touch').classList.add('hidden');
   exitRaceMode(); startMenuLoop(true);
   spawnConfetti(canvas.width, canvas.height);
-  $('menuBtn').onclick = hideResults;
+  $('menuBtn').onclick = () => { hideResults(); showTab('jogar'); };
+  $('againBtn').onclick = goHome;
 }
 
 // ---------- v7.0 configurações, conta/progresso, amigos por código ----------

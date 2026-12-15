@@ -1,4 +1,4 @@
-// Asfalto Neon 8.0 — renderizador 3D + showroom/pódio do menu (WebGL/Three.js) da corrida.
+// Asfalto Neon 9.0 — renderizador 3D + showroom/pódio do menu (WebGL/Three.js) da corrida.
 // Arte e modelos 100% originais e procedurais (texturas e geometria geradas
 // por código). Se o Three.js (CDN) ou o WebGL falharem, `supported` fica
 // false e o game.js mantém o renderizador canvas 2D — menu, multiplayer,
@@ -10,7 +10,12 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const lerp = (a, b, t) => a + (b - a) * t;
   const hash = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
-  const elevAt = s => Math.sin(s / 520) * 2.1 + Math.sin(s / 211 + 1.7) * 0.65; // relevo suave
+  // v9.0: pista que sobe e desce de verdade (ladeiras visíveis à frente),
+  // periódica na volta (4200 m) pra 2ª volta casar com o cenário construído.
+  const elevAt = s => Math.sin(s * 6.2831853 * 2 / 4200) * 4.4
+    + Math.sin(s * 6.2831853 * 5 / 4200 + 1.7) * 1.7
+    + Math.sin(s * 6.2831853 * 11 / 4200 + 0.6) * 0.5;
+  const CAMERA_BACK = 8.1; // v9.0: câmera de terceira pessoa mais perto do carro
 
   let renderer = null, scene = null, camera = null, canvasEl = null;
   let supported = false, builtMap = null, quality = 1, frameEma = 16, qualTimer = 0;
@@ -232,10 +237,11 @@
       else if (i === 3) { grad.addColorStop(0, bot); grad.addColorStop(1, '#222'); }
       else { grad.addColorStop(0, top); grad.addColorStop(0.52, mid); grad.addColorStop(0.56, bot); grad.addColorStop(1, bot); }
       g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
-      if (i === 0 && map !== 'neon') { // sol numa das faces: brilho na pintura
-        const sg = g.createRadialGradient(44, 20, 1, 44, 20, 20);
-        sg.addColorStop(0, 'rgba(255,255,240,1)'); sg.addColorStop(1, 'rgba(255,255,240,0)');
+      if (i !== 2 && i !== 3 && map !== 'neon') { // sol refletindo na pintura/vidro (v9: maior e mais forte)
+        const sg = g.createRadialGradient(44, 18, 1, 44, 18, 30);
+        sg.addColorStop(0, 'rgba(255,255,245,1)'); sg.addColorStop(0.35, 'rgba(255,240,200,.75)'); sg.addColorStop(1, 'rgba(255,240,200,0)');
         g.fillStyle = sg; g.fillRect(0, 0, 64, 64);
+        g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(0, 30, 64, 3); // faixa do horizonte no verniz
       }
       if (map === 'neon' && i !== 2 && i !== 3) { // letreiros neon refletindo
         g.fillStyle = i % 2 ? 'rgba(255,46,136,.8)' : 'rgba(0,229,255,.8)';
@@ -328,12 +334,12 @@
     const cust = custom || {};
     const group = new THREE.Group();
     const paint = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(colorHex), metalness: 0.82, roughness: 0.30,
-      envMap, envMapIntensity: 1.25,
+      color: new THREE.Color(colorHex), metalness: 0.90, roughness: 0.20,
+      envMap, envMapIntensity: 1.65,
     });
-    const glass = new THREE.MeshStandardMaterial({ color: 0x0c1420, metalness: 0.9, roughness: 0.12, envMap, envMapIntensity: 1.5 });
+    const glass = new THREE.MeshStandardMaterial({ color: 0x0c1420, metalness: 0.95, roughness: 0.06, envMap, envMapIntensity: 2.0 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x14161c, metalness: 0.4, roughness: 0.72 });
-    const chrome = new THREE.MeshStandardMaterial({ color: 0xd7dde6, metalness: 1, roughness: 0.22, envMap, envMapIntensity: 1.4 });
+    const chrome = new THREE.MeshStandardMaterial({ color: 0xd7dde6, metalness: 1, roughness: 0.14, envMap, envMapIntensity: 1.8 });
     const accent = new THREE.MeshStandardMaterial({ color: new THREE.Color(ACCENTS[((variant % ACCENTS.length) + ACCENTS.length) % ACCENTS.length]), metalness: 0.6, roughness: 0.35, envMap, envMapIntensity: 1 });
     const ledRed = new THREE.MeshStandardMaterial({ color: 0x330008, emissive: 0xff1638, emissiveIntensity: 2.4 });
     const ledWhite = new THREE.MeshStandardMaterial({ color: 0x222222, emissive: 0xfff2cf, emissiveIntensity: 2.8 });
@@ -467,7 +473,7 @@
     neon: { skyTop: '#04051c', skyMid: '#141b4d', horizon: '#5a2470', fog: 0x1a1440, fogNear: 90, fogFar: 560,
       sun: 0xbfd0ff, sunI: 0.55, hemiSky: 0x3a4488, hemiGround: 0x1a1030, hemiI: 0.62, exposure: 1.22,
       sunDir: [-0.5, 0.8, -0.3], wet: 1, buildingH: [18, 56], setback: 4.5 },
-    // Mossoró/RN — Nova Betânia: céu forte do sertão, comércios baixos, avenidas largas
+    // Mossoró/RN: céu forte do sertão, comércios baixos, avenidas largas
     mossoro: { skyTop: '#1e7fd6', skyMid: '#7cc4ee', horizon: '#f2e4c4', fog: 0xe8dcbc, fogNear: 170, fogFar: 820,
       sun: 0xfff0d0, sunI: 1.8, hemiSky: 0xcfe8ff, hemiGround: 0xa88a5e, hemiI: 0.9, exposure: 1.18,
       sunDir: [0.7, 1.05, -0.2], wet: 0.03, buildingH: [6, 20], setback: 6.5 },
@@ -522,7 +528,10 @@
     mesh.frustumCulled = false;
     return mesh;
   }
-  function buildWorld(state) {
+  function buildWorld(stateIn) {
+    // v9.0: cenário de UMA volta (4200 m); a 2ª volta reusa o mesmo mundo —
+    // posições da corrida são mapeadas pelo traçado repetido (trackPoint).
+    const state = Object.assign({}, stateIn, { raceLength: stateIn.lapLength || stateIn.raceLength });
     const map = state.map, theme = THEMES[map] || THEMES.cidade;
     if (scene) { scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); } }); }
     scene = new THREE.Scene();
@@ -553,7 +562,7 @@
         void main(){ float y = clamp(vDir.y, -0.08, 1.0);
           vec3 c = y < 0.18 ? mix(hor, mid, smoothstep(0.0, 0.18, y)) : mix(mid, top, smoothstep(0.18, 0.75, y));
           float d = max(dot(normalize(vDir), sunDir), 0.0);
-          c += sunCol * (pow(d, 350.0) * 1.6 + pow(d, 24.0) * 0.28 + pow(d, 4.0) * 0.10);
+          c += sunCol * (pow(d, 600.0) * 2.6 + pow(d, 60.0) * 0.55 + pow(d, 8.0) * 0.16); // sol estourando no céu (v9)
           gl_FragColor = vec4(c, 1.0); }`,
     });
     const sky = new THREE.Mesh(new THREE.SphereGeometry(900, 24, 14), skyMat);
@@ -581,12 +590,12 @@
     renderer.toneMappingExposure = theme.exposure;
 
     // pista larga + calçadas + zebras + chão
-    const roadMat = new THREE.MeshStandardMaterial({
-      map: asphaltTex(map), roughness: lerp(0.88, 0.34, theme.wet), metalness: 0.12,
-      envMap, envMapIntensity: lerp(0.25, 1.15, theme.wet),
+    const roadMat = new THREE.MeshStandardMaterial({ // brilho especular do sol no asfalto (v9)
+      map: asphaltTex(map), roughness: lerp(0.62, 0.20, theme.wet), metalness: 0.28,
+      envMap, envMapIntensity: lerp(0.85, 1.9, theme.wet) * preset().env,
     });
     scene.add(ribbon(state, -ROAD_HALF, ROAD_HALF, 0, roadMat, 24));
-    const walkMat = new THREE.MeshStandardMaterial({ map: sidewalkTex(map), roughness: 0.9, metalness: 0.02, envMap, envMapIntensity: 0.3 });
+    const walkMat = new THREE.MeshStandardMaterial({ map: sidewalkTex(map), roughness: 0.75, metalness: 0.08, envMap, envMapIntensity: 0.55 * preset().env });
     walkMat.map.repeat.set(1, 1);
     scene.add(ribbon(state, -ROAD_HALF - 3.4, -ROAD_HALF, 0.14, walkMat, 8));
     scene.add(ribbon(state, ROAD_HALF, ROAD_HALF + 3.4, 0.14, walkMat, 8));
@@ -603,7 +612,7 @@
     if (SEA_MAPS.includes(map)) {
       const sandMat = new THREE.MeshStandardMaterial({ color: map === 'costa' ? 0xf2ddae : map === 'canberra' ? 0x7fae56 : 0x9aa0a8, roughness: 1 });
       scene.add(ribbon(state, ROAD_HALF + 3.4, ROAD_HALF + 26, -0.04, sandMat, 26));
-      const seaMat = new THREE.MeshStandardMaterial({ color: map === 'canberra' ? 0x2a7ab8 : 0x0d7fc4, roughness: 0.12, metalness: 0.35, envMap, envMapIntensity: 1.5 });
+      const seaMat = new THREE.MeshStandardMaterial({ color: map === 'canberra' ? 0x2a7ab8 : 0x0d7fc4, roughness: 0.06, metalness: 0.45, envMap, envMapIntensity: 2.1 });
       const sea = ribbon(state, ROAD_HALF + 26, ROAD_HALF + 320, -0.55, seaMat, 60);
       sea.receiveShadow = false;
       scene.add(sea);
@@ -645,9 +654,16 @@
     const mMat = new THREE.MeshBasicMaterial({ color: ({ costa: 0x5d9e6e, canberra: 0x5d9e6e, mossoro: 0xb09a72, barcelona: 0x7d94a8, monaco: 0x6e8aa0, neon: 0x1c1c48 })[map] || 0x7d94b8, fog: true });
     for (let i = 0; i < 16; i++) {
       const ang = i / 16 * Math.PI * 2 + hash(i * 7) * 0.3;
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(150 + hash(i * 11) * 130, 90 + hash(i * 5) * 110, 7), mMat);
+      const mH = 90 + hash(i * 5) * 110, mR = 150 + hash(i * 11) * 130;
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(mR, mH, 7), mMat);
       cone.position.set(Math.cos(ang) * 560, 18, Math.sin(ang) * 560);
       mountainGroup.add(cone);
+      if (map !== 'neon' && map !== 'mossoro') { // pico nevado brilhando no sol (v9)
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(mR * 0.34, mH * 0.34, 7),
+          new THREE.MeshBasicMaterial({ color: 0xf4f9ff, fog: true }));
+        cap.position.set(cone.position.x, 18 + mH * 0.33, cone.position.z);
+        mountainGroup.add(cap);
+      }
     }
     scene.add(mountainGroup);
     if (map === 'neon') {
@@ -665,10 +681,10 @@
     } else stars = null;
     sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({
       map: glowTex, transparent: true, depthWrite: false, fog: false,
-      blending: THREE.AdditiveBlending, opacity: map === 'neon' ? 0.5 : 0.85,
+      blending: THREE.AdditiveBlending, opacity: map === 'neon' ? 0.5 : 0.98,
       color: map === 'neon' ? 0xcdd8ff : 0xfff0c0,
     }));
-    sunSprite.scale.set(340, 340, 1);
+    sunSprite.scale.set(460, 460, 1);
     scene.add(sunSprite);
 
     buildParticles();
@@ -708,7 +724,7 @@
     perVariant.forEach((list, variant) => {
       if (!list.length) return;
       const facade = new THREE.MeshStandardMaterial({
-        map: buildingTex(map, variant), roughness: 0.82, metalness: 0.05, envMap, envMapIntensity: 0.35,
+        map: buildingTex(map, variant), roughness: 0.68, metalness: 0.12, envMap, envMapIntensity: 0.65 * preset().env,
         emissive: map === 'neon' ? 0xffffff : 0x000000, emissiveIntensity: map === 'neon' ? 0.38 : 0,
         emissiveMap: map === 'neon' ? buildingTex(map, variant) : null,
       });
@@ -1604,11 +1620,11 @@
     const speedK = clamp(me.speed / 330, 0, 1);
     const camMode = state.cameraMode || 'chase';
     playerCar.visible = camMode !== 'cockpit'; // cockpit: painel é overlay 2D do game.js
-    const backDist = 9.6 - speedK * 1.1 + (state.usingNitro ? 0.9 : 0);
+    const backDist = CAMERA_BACK - speedK * 0.8 + (state.usingNitro ? 0.7 : 0); // v9: mais perto
     let tx = pf.x - pf.fwdX * backDist + pf.rightX * clamp(-(me.steerVel || 0) * 0.55, -1.6, 1.6);
-    let ty = pf.y + 3.15 + speedK * 0.35;
+    let ty = pf.y + 2.72 + speedK * 0.30;
     let tz = pf.z - pf.fwdZ * backDist + pf.rightZ * clamp(-(me.steerVel || 0) * 0.55, -1.6, 1.6);
-    let lookX = pf.x + pf.fwdX * 17, lookY = pf.y + 1.35, lookZ = pf.z + pf.fwdZ * 17;
+    let lookX = pf.x + pf.fwdX * 15, lookY = elevAt(me.progress + 15) + 1.25, lookZ = pf.z + pf.fwdZ * 15; // olhar acompanha a ladeira
     if (!state.countdown && camMode === 'cockpit') {
       tx = pf.x + pf.fwdX * 0.15 - pf.rightX * 0.38;
       ty = pf.y + 1.22 + jumpLift;
@@ -1804,7 +1820,7 @@
     renderShowroom,
     resize: applySize,
     get supported() { return supported; },
-    LANE_M, ROAD_HALF, elevAt, CAR_SHAPES,
+    LANE_M, ROAD_HALF, elevAt, CAR_SHAPES, cameraBackDist: CAMERA_BACK,
     decorClearance: { building: 3.4, sign: 4.6, tree: 4.4, lamp: 2.35, trafficLight: 2.6, chevron: 3.1, grandstand: 11.5, billboard: 7.4, viaductPillar: 3.6, hedge: 3.57, bench: 2.77, awning: 4.3, farBuilding: 36, lighthouse: 17.5, umbrella: 9.1, barrier: 0.9, yacht: 39.9, tunnelWall: 1.85, shrub: 3.85, plaza: 4.1, spire: 52, monument: 48, distBoard: 4.2, waterTower: 39.6, church: 34.5 },
   };
 })();

@@ -452,3 +452,9 @@ body[data-hud="none"] #hudLeft,body[data-hud="none"] #hudRight,body[data-hud="no
 #finishBanner{position:absolute;top:20%;left:50%;transform:translateX(-50%);text-align:center;z-index:6;pointer-events:none;animation:cdPop .8s cubic-bezier(.16,1.4,.3,1) both}
 #finishBanner small{display:block;font-size:clamp(20px,5vh,38px);letter-spacing:12px;font-weight:300;color:#fff;text-shadow:0 2px 20px rgba(0,0,0,.75)}
 #finishBanner b{display:block;font-size:clamp(64px,17vh,140px);font-weight:800;line-height:1;color:#ffd54a;text-shadow:0 4px 30px rgba(0,0,0,.8)}
+
+/* ===== v9.0 mapa-múndi real com zoom no pino selecionado ===== */
+#worldInner{position:absolute;inset:0;transition:transform .65s cubic-bezier(.22,.8,.3,1)}
+#worldInner svg{position:absolute;inset:0;width:100%;height:100%}
+.mapPin.sel{z-index:5}
+.mapPin.sel .pinName{background:rgba(6,14,28,.72);border-radius:6px;padding:1px 6px}
