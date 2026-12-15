@@ -2,6 +2,19 @@
 
 Jogo de corrida arcade com **dois modos**: **🤖 Offline** contra 7 bots (sem internet, dificuldade Fácil/Normal/Difícil) e **🌐 Multiplayer** de verdade — você cria uma sala, manda o código pros amigos, e todo mundo corre junto de qualquer celular ou computador, com chat em grupo, chat individual (DM), garagem, troca de cor e moedas por posição.
 
+## Versão 11.0 — gameplay arcade: derrubadas, manobras, boost e score
+
+Pedido: gameplay e gráfico no clima do vídeo de referência (arcade agressivo), **recriados com identidade própria** — sem copiar marca, HUD, textos, carros ou arte de nenhum jogo comercial.
+
+- **Sensação de velocidade:** câmera baixa e perto, FOV abrindo forte com velocidade/boost, motion blur radial nas bordas, linhas de velocidade e vibração sutil.
+- **Derrubadas:** bater o rival forte, contra a parede ou no trânsito derruba — câmera lenta breve, banner **DERRUBADA! +pontos**, contador e **SCORE** na tela; o rival capota com faíscas e respawna atrás. Bots também tentam derrubar você e uns aos outros. No multiplayer a derrubada é visual/local (protocolo intacto, score local).
+- **Manobras enchem o boost:** quase-batida, contramão, drift longo, salto e vácuo — popup ★ com pontos e carga de boost. Manter o boost aceso sem bater sobe o **multiplicador x2/x3/x4** (chamas laranja → azuis); bater forte zera.
+- **Batida do jogador:** impacto forte = **TEMPO DE IMPACTO** em câmera lenta, vinheta de dano, respawn rápido na pista perdendo tempo/posição — sem game over.
+- **Trânsito vivo nos dois sentidos** (contramão nas faixas da esquerda), rivais agressivos, rampas/atalhos mantidos.
+- **HUD arcade** (novo padrão, trocável nas configurações): POS/LAP nos cantos, velocidade grande em **mph** (km/h pequeno), barra de boost em chamas no topo, SCORE/multiplicador/derrubadas e popups de manobra.
+- **Gráfico no clima do vídeo:** cores saturadas e quentes, céu dramático, asfalto escuro com brilho, pintura viva com reflexo (reflexos dinâmicos/clearcoat/clima da 10.0 mantidos), motion blur forte e faíscas exageradas — respeitando preset/resolução.
+- **Áudio:** motor gritando, boost, vento, batidas fortes e som abafado na câmera lenta, reutilizando os arquivos existentes sem travar.
+
 ## Versão 10.0 — reflexos dinâmicos, pintura clearcoat, pupila e clima dinâmico
 
 Pedido: cenário "igual à vida real" com ray tracing, pintura multicamada, tone mapping/HDR com adaptação de pupila e clima dinâmico. **Realidade técnica, sem fingir:** WebGL no navegador do iPhone não tem ray tracing de hardware como um PS5 — então a 10.0 usa as técnicas reais da web que chegam mais perto:
