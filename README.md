@@ -2,6 +2,15 @@
 
 Jogo de corrida arcade com **dois modos**: **🤖 Offline** contra 7 bots (sem internet, dificuldade Fácil/Normal/Difícil) e **🌐 Multiplayer** de verdade — você cria uma sala, manda o código pros amigos, e todo mundo corre junto de qualquer celular ou computador, com chat em grupo, chat individual (DM), garagem, troca de cor e moedas por posição.
 
+## Versão 12.1 — carros de coleção + vistas de Mossoró e Barcelona
+
+Pedido: implementar os carros estilo miniatura colecionável mostrados ao Halano e as vistas reais de Mossoró-RN e Barcelona, **sobre a base estável da 12.0** (a 13.x foi revertida e não volta: sem PBR/pós-processamento novos).
+
+- **5 carros novos na garagem (18 no total)**, arte e nomes próprios, inspirados no clima dos carrinhos de coleção — sem copiar marca/modelo de ninguém: **Crânio Turbo** (hot rod com caveira cromada na grade, motor exposto e escapamentos laterais, 4.200 moedas), **Motor Duplo X** (dois compressores cromados no capô, 8.900), **Bolha Surf** (picape futurista com cabine bolha de vidro e caçamba, 6.800), **Morcego Noturno** (preto, barbatanas e nariz pontudo, sem símbolo, 16.500) e **Muscle Flamejante** (muscle clássico com chamas pintadas, 5.400). Pintura metálica viva, rodas traseiras exageradas, silhueta própria no 2D e no 3D, customizáveis (cor/faixa/aerofólio/rodas) como os demais. IDs novos no fim da lista: saves e multiplayer antigos não quebram (cliente antigo vê modelo padrão).
+- **Vista de Mossoró reforçada** com base na foto real: igreja branca de torre alta com campanário, janelas em arco e cruz, praça, prédios baixos de telha vermelha dos dois lados, skyline claro ao fundo, palmeiras e céu forte do sertão.
+- **Vista de Barcelona reforçada** com base na foto real: basílica monumental de pedra com 8 torres + torre central com cruz, guindastes de obra, quarteirões de telhado de terracota, avenida arborizada e o Mediterrâneo à direita.
+- **Segurança da largada (lição da 13.0):** nada pesado síncrono no caminho do botão de correr; o próximo frame é agendado antes de desenhar e qualquer falha de gráfico (3D ou 2D) degrada pro fallback sem congelar a partida. Cache do PWA **v15**.
+
 ## Versão 12.0 — visual fotorrealista/natural (grade de câmera)
 
 Pedido: Halano não gostou do design gráfico quente/saturado da 11.0 e pediu **mais realista, tipo foto**. A **gameplay arcade da 11.0 continua igual** (derrubadas, manobras, boost, trânsito, score) — mudou o visual:
