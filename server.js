@@ -19,6 +19,47 @@ const server = http.createServer((req, res) => {
   if (urlPath === '/godot-web/') urlPath = '/godot-web/index.html';
   const file = path.join(PUBLIC, urlPath);
   if (!file.startsWith(PUBLIC)) { res.writeHead(403); return res.end('Forbidden'); }
+  // O index.wasm puro (35 MB) passa do limite de upload web do GitHub
+  // (25 MB), entao no repositorio vai so o index.wasm.gz (~8 MB). Quando o
+  // navegador aceita gzip, servimos o .gz direto como se fosse o .wasm;
+  // sem gzip, caimos para o arquivo puro se existir (ou descompactamos).
+  if (urlPath.endsWith('.wasm')) {
+    const acceptsGzip = /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
+    return fs.readFile(file + '.gz', (gzErr, gz) => {
+      if (!gzErr && acceptsGzip) {
+        res.writeHead(200, {
+          'Content-Type': 'application/wasm',
+          'Content-Encoding': 'gzip',
+          'Content-Length': gz.length,
+          'Cache-Control': 'public, max-age=86400',
+          Vary: 'Accept-Encoding',
+        });
+        return res.end(gz);
+      }
+      fs.readFile(file, (err, data) => {
+        if (!err) {
+          res.writeHead(200, {
+            'Content-Type': 'application/wasm',
+            'Content-Length': data.length,
+            'Cache-Control': 'public, max-age=86400',
+            Vary: 'Accept-Encoding',
+          });
+          return res.end(data);
+        }
+        if (!gzErr) {
+          const raw = zlib.gunzipSync(gz);
+          res.writeHead(200, {
+            'Content-Type': 'application/wasm',
+            'Content-Length': raw.length,
+            'Cache-Control': 'public, max-age=86400',
+            Vary: 'Accept-Encoding',
+          });
+          return res.end(raw);
+        }
+        res.writeHead(404); return res.end('Não encontrado');
+      });
+    });
+  }
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404); return res.end('Não encontrado'); }
     const headers = { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Accept-Ranges': 'bytes' };
