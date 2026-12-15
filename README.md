@@ -2,6 +2,18 @@
 
 Jogo de corrida arcade com **dois modos**: **🤖 Offline** contra 7 bots (sem internet, dificuldade Fácil/Normal/Difícil) e **🌐 Multiplayer** de verdade — você cria uma sala, manda o código pros amigos, e todo mundo corre junto de qualquer celular ou computador, com chat em grupo, chat individual (DM), garagem, troca de cor e moedas por posição.
 
+## Versão 12.0 — visual fotorrealista/natural (grade de câmera)
+
+Pedido: Halano não gostou do design gráfico quente/saturado da 11.0 e pediu **mais realista, tipo foto**. A **gameplay arcade da 11.0 continua igual** (derrubadas, manobras, boost, trânsito, score) — mudou o visual:
+
+- **Grade de cor natural:** removida a saturação quente; cores fiéis, contraste suave, brancos neutros, céu azul natural com halo físico do sol e exposição/tone mapping ACES calibrados como câmera (sem estourar).
+- **Luz realista:** sol direcional com sombras suaves e longas, luz hemisférica céu/chão, oclusão de contato sob os carros, reflexos dinâmicos (CubeCamera) e pintura clearcoat da 10.0 mantidos e refinados.
+- **Materiais com textura:** asfalto granulado com remendos, manchas e faixas gastas; calçadas de concreto com juntas e sujeira; fachadas variadas com escorrimento, ar-condicionado e vitrines discretas; vegetação natural; mar/lago com ondulação animada e reflexo; montanhas com perspectiva aérea (névoa atmosférica).
+- **Carros mais realistas:** grade, faróis com lente/projetor, placa, maçanetas, saias laterais, rodas com raios finos, disco e pinça de freio, vidros refletindo o céu, sem neon sob o carro.
+- **Motion blur discreto:** só nas bordas em altíssima velocidade, sem linhas de velocidade exageradas; câmera estável estilo foto/vídeo real, FOV de lente.
+- **HUD e menus limpos:** tipografia fina, sem cores neon berrantes (HUD arcade funcional, mas refinado); splash/showroom em estúdio neutro. Fallback 2D com a mesma grade natural (dia claro, asfalto cinza, placas amarelas de curva).
+- Respeita **preset/resolução**: Básico leve, Ultra com reflexo dinâmico na corrida e tudo ligado. **Limite honesto:** é o teto da web procedural — visual natural e convincente, não fotografia de verdade nem fotorrealismo de console.
+
 ## Versão 11.0 — gameplay arcade: derrubadas, manobras, boost e score
 
 Pedido: gameplay e gráfico no clima do vídeo de referência (arcade agressivo), **recriados com identidade própria** — sem copiar marca, HUD, textos, carros ou arte de nenhum jogo comercial.
