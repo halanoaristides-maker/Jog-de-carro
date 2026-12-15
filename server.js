@@ -31,7 +31,7 @@ const server = http.createServer((req, res) => {
           'Content-Type': 'application/wasm',
           'Content-Encoding': 'gzip',
           'Content-Length': gz.length,
-          'Cache-Control': 'public, max-age=86400',
+          'Cache-Control': 'no-cache',
           Vary: 'Accept-Encoding',
         });
         return res.end(gz);
@@ -41,7 +41,7 @@ const server = http.createServer((req, res) => {
           res.writeHead(200, {
             'Content-Type': 'application/wasm',
             'Content-Length': data.length,
-            'Cache-Control': 'public, max-age=86400',
+            'Cache-Control': 'no-cache',
             Vary: 'Accept-Encoding',
           });
           return res.end(data);
@@ -51,7 +51,7 @@ const server = http.createServer((req, res) => {
           res.writeHead(200, {
             'Content-Type': 'application/wasm',
             'Content-Length': raw.length,
-            'Cache-Control': 'public, max-age=86400',
+            'Cache-Control': 'no-cache',
             Vary: 'Accept-Encoding',
           });
           return res.end(raw);
@@ -87,7 +87,7 @@ const server = http.createServer((req, res) => {
         && String(req.headers['accept-encoding'] || '').includes('gzip')) {
       const gz = zlib.gzipSync(data, { level: 6 });
       headers['Content-Encoding'] = 'gzip';
-      headers['Cache-Control'] = urlPath.endsWith('.html') ? 'no-cache' : 'public, max-age=86400';
+      headers['Cache-Control'] = 'no-cache'; // godot-web: Safari nunca roda build velho
       headers['Content-Length'] = gz.length;
       res.writeHead(200, headers);
       return res.end(gz);
