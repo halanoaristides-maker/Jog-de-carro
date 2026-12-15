@@ -1,7 +1,7 @@
-// Asfalto Neon Multiplayer — cliente (v11.0: gameplay arcade agressiva — derrubadas, manobras/boost, score, slow-motion; v10.0: reflexos dinâmicos, pintura clearcoat, exposição adaptativa e clima dinâmico;
+// Asfalto Neon Multiplayer — cliente (v12.0: visual fotorrealista/natural, grade de câmera; gameplay arcade da v11 mantida — derrubadas, manobras/boost, score, slow-motion; reflexos dinâmicos, pintura clearcoat, exposição adaptativa e clima dinâmico da v10;
 // HUD estilo GT, câmera de cockpit, áudio de motor por marcha; corrida 3D WebGL via race3d.js,
 // com fallback canvas pseudo-3D se o WebGL/CDN falhar; sem build)
-// Visual original desenhado por código: cidade ensolarada, costa, noite neon, HUD arcade.
+// Visual original desenhado por código: luz natural de foto, HUD limpo e discreto.
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const CARS = [
@@ -539,7 +539,7 @@ function awardTrick(key, label, pts, boost, cooldownMs) {
   const gained = Math.round(pts * arcade.mult);
   arcade.score += gained;
   me.nitro = Math.min(100, me.nitro + boost);
-  spawnPopup(`★ ${label} +${gained}`, '#ffd54a');
+  spawnPopup(`${label} +${gained}`, '#f0ead8');
   return true;
 }
 function startSlowmo(sec, kind) { arcade.slowmo = Math.max(arcade.slowmo, sec); arcade.slowmoKind = kind; }
@@ -559,8 +559,8 @@ function takedownRival(r, type, byPlayer) {
     arcade.score += gained;
     me.nitro = Math.min(100, me.nitro + 34);
     startSlowmo(0.85, 'takedown');
-    arcadeBanner(`DERRUBADA! +${gained}`, '#ffea00');
-    spawnPopup(type === 'parede' ? '💥 NA PAREDE!' : type === 'transito' ? '💥 NO TRÂNSITO!' : '💥 IMPACTO DIRETO!', '#ff9100');
+    arcadeBanner(`DERRUBADA! +${gained}`, '#f2f3f4');
+    spawnPopup(type === 'parede' ? 'NA PAREDE!' : type === 'transito' ? 'NO TRÂNSITO!' : 'IMPACTO DIRETO!', '#e8e2d4');
     sfxCrash(1); setTimeout(sfxCoin, 180);
     shake = Math.min(1, shake + 0.55);
   } else if (Math.abs(r.progress - me.progress) < 160) {
@@ -576,7 +576,7 @@ function playerImpact(strength) {
   arcade.damage++;
   arcade.mult = 1; arcade.boostChain = 0;
   startSlowmo(1.0, 'impact');
-  arcadeBanner('TEMPO DE IMPACTO', '#ff5252');
+  arcadeBanner('TEMPO DE IMPACTO', '#e8d8d4');
   const dv = $('damageVignette'); if (dv) dv.classList.remove('hidden');
   setTimeout(() => { const d2 = $('damageVignette'); if (d2) d2.classList.add('hidden'); }, 1600);
   shake = 1;
@@ -1561,15 +1561,15 @@ function drawMenuFallback() {
   const W = canvas.width, H = canvas.height; if (!W || !H) return;
   const t = performance.now() / 1000;
   const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, '#0a1424'); g.addColorStop(0.55, '#132238'); g.addColorStop(1, '#05080f');
+  g.addColorStop(0, '#1a2028'); g.addColorStop(0.55, '#141a20'); g.addColorStop(1, '#0c0f13'); // estúdio neutro v12
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   for (let i = 0; i < 5; i++) { // faixas de luz do estúdio deslizando
     const x = ((i / 5 + t * 0.015) % 1) * W;
-    ctx.fillStyle = i % 2 ? 'rgba(0,200,255,.10)' : 'rgba(255,46,136,.08)';
+    ctx.fillStyle = i % 2 ? 'rgba(200,214,224,.07)' : 'rgba(224,216,200,.05)';
     ctx.fillRect(x, 0, W * 0.035, H);
   }
-  ctx.fillStyle = 'rgba(10,16,28,.9)'; ctx.fillRect(0, H * 0.78, W, H * 0.22);
-  ctx.strokeStyle = 'rgba(53,208,255,.8)'; ctx.lineWidth = 3;
+  ctx.fillStyle = 'rgba(16,19,23,.92)'; ctx.fillRect(0, H * 0.78, W, H * 0.22);
+  ctx.strokeStyle = 'rgba(216,221,224,.55)'; ctx.lineWidth = 3;
   ctx.beginPath(); ctx.ellipse(W * 0.68, H * 0.80, W * 0.20, H * 0.045, 0, 0, 7); ctx.stroke();
   const bob = Math.sin(t * 2.1) * H * 0.006;
   const sway = Math.sin(t * 0.55) * W * 0.012;
@@ -1948,7 +1948,7 @@ function loop(t) {
       if (arcade.boostChain > 2.3 && arcade.mult < 4) { // queimou boost sem bater: multiplicador sobe
         arcade.boostChain = 0; arcade.mult++;
         me.nitro = Math.min(100, me.nitro + 26);
-        arcadeBanner('BOOST x' + arcade.mult + ' 🔥', '#00e5ff');
+        arcadeBanner('BOOST x' + arcade.mult, '#dfe9ee');
         awardTrick('mult' + arcade.mult, 'BOOST x' + arcade.mult, 150, 0, 0);
         sfxNitro();
       }
@@ -2152,7 +2152,7 @@ function loop(t) {
     // partículas do meu carro: fumaça (drift/freio), poeira, chamas de nitro
     const carW = W * 0.245, carY = H * 0.985;
     const drifting = Math.abs(me.steerVel) > 1.15 && me.speed > 120;
-    if (drifting && !wasDrifting) spawnPopup('DRIFT!', '#ff2e88');
+    if (drifting && !wasDrifting) spawnPopup('DRIFT!', '#e8e2d4');
     wasDrifting = drifting;
     // v11 manobras que enchem o boost
     if (drifting) { arcade.driftTime += dt; if (arcade.driftTime > 1.5) { arcade.driftTime = 0; awardTrick('drift', 'DRIFT LONGO', 200, 15, 900); } }
@@ -2618,7 +2618,7 @@ function drawOverlayFx(usingNitro) {
       ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 0.03, p.y - p.vy * 0.03); ctx.stroke();
     } else if (p.type === 'ring') {
       const kk = p.t / p.life;
-      ctx.strokeStyle = `rgba(0,229,255,${0.8 * (1 - kk)})`;
+      ctx.strokeStyle = `rgba(220,232,238,${0.45 * (1 - kk)})`;
       ctx.lineWidth = 4;
       ctx.beginPath(); ctx.ellipse(p.x, p.y, p.size * (1 + kk * 2.6), p.size * (0.5 + kk * 1.2), 0, 0, 7); ctx.stroke();
     }
@@ -2640,42 +2640,37 @@ function drawOverlayFx(usingNitro) {
     ctx.restore();
   }
   ctx.restore(); ctx.globalAlpha = 1;
-  // linhas de velocidade + vinheta
-  const rush = clamp((me.speed - 175) / 150, 0, 1) * 0.85 + fovKick * 0.75; // v11 motion blur arcade
-  if (rush > 0.03) {
-    ctx.strokeStyle = `rgba(255,244,220,${0.30 * rush})`;
-    ctx.lineWidth = Math.max(1.5, H * 0.003);
-    for (let i = 0; i < 30; i++) {
-      const ang = hash(i * 31 + Math.floor(performance.now() / 70)) * Math.PI * 2;
-      const r0 = H * (0.42 + hash(i * 7) * 0.35), len = H * (0.06 + hash(i * 13) * 0.13) * rush;
+  // v12 motion blur discreto e natural: só nas bordas, em altíssima
+  // velocidade — sem linhas de velocidade exageradas nem franjas neon.
+  const rush = clamp((me.speed - 262) / 90, 0, 1) * 0.5 + fovKick * 0.22;
+  if (rush > 0.04) {
+    ctx.strokeStyle = `rgba(238,242,244,${0.10 * rush})`;
+    ctx.lineWidth = Math.max(1, H * 0.002);
+    for (let i = 0; i < 12; i++) {
+      const ang = hash(i * 31 + Math.floor(performance.now() / 90)) * Math.PI * 2;
+      const r0 = H * (0.55 + hash(i * 7) * 0.30), len = H * (0.035 + hash(i * 13) * 0.06) * rush;
       const x0 = W / 2 + Math.cos(ang) * r0 * 1.7, y0 = H * 0.52 + Math.sin(ang) * r0;
       ctx.beginPath(); ctx.moveTo(x0, y0);
       ctx.lineTo(x0 + Math.cos(ang) * len * 1.7, y0 + Math.sin(ang) * len); ctx.stroke();
     }
   }
-  ctx.fillStyle = cachedGrad(`vig|${W}|${H}|${Math.round(fovKick * 5)}`, () => {
-    const g2 = ctx.createRadialGradient(W / 2, H * 0.52, H * 0.42, W / 2, H * 0.52, H * 0.95);
+  ctx.fillStyle = cachedGrad(`vig12|${W}|${H}|${Math.round(fovKick * 5)}`, () => {
+    const g2 = ctx.createRadialGradient(W / 2, H * 0.52, H * 0.48, W / 2, H * 0.52, H * 1.0);
     g2.addColorStop(0, 'rgba(0,0,0,0)');
-    g2.addColorStop(1, `rgba(8,10,26,${0.20 + Math.round(fovKick * 5) / 5 * 0.15})`);
+    g2.addColorStop(1, `rgba(10,12,14,${0.10 + Math.round(fovKick * 5) / 5 * 0.05})`); // vinheta de lente, sutil
     return g2;
   });
   ctx.fillRect(0, 0, W, H);
-  if (usingNitro) {
-    ctx.fillStyle = cachedGrad(`fringe|${W}`, () => { const g2 = ctx.createLinearGradient(0, 0, W, 0);
-      g2.addColorStop(0, 'rgba(0,229,255,.18)'); g2.addColorStop(0.12, 'rgba(0,229,255,0)');
-      g2.addColorStop(0.88, 'rgba(255,46,136,0)'); g2.addColorStop(1, 'rgba(255,46,136,.18)'); return g2; });
-    ctx.fillRect(0, 0, W, H);
-  }
   for (const pop of popups) {
     const k = pop.t / pop.life;
-    const scale = k < 0.18 ? 0.4 + (k / 0.18) * 0.85 : 1.25 - (k - 0.18) * 0.28;
+    const scale = k < 0.18 ? 0.72 + (k / 0.18) * 0.28 : 1.0 - (k - 0.18) * 0.10; // entrada suave, sem salto arcade
     ctx.save();
     ctx.translate(W * 0.70, H * (0.30 - k * 0.05));
     ctx.rotate(pop.rot); ctx.scale(scale, scale);
     ctx.globalAlpha = k > 0.75 ? 1 - (k - 0.75) / 0.25 : 1;
-    ctx.font = `900 italic ${H * 0.062}px system-ui`;
+    ctx.font = `600 ${H * 0.052}px system-ui`;
     ctx.textAlign = 'center';
-    ctx.lineWidth = H * 0.010; ctx.strokeStyle = 'rgba(10,8,30,.85)';
+    ctx.lineWidth = H * 0.007; ctx.strokeStyle = 'rgba(12,14,16,.75)';
     ctx.strokeText(pop.text, 0, 0);
     ctx.fillStyle = pop.color;
     ctx.fillText(pop.text, 0, 0);
@@ -2690,7 +2685,7 @@ function drawOverlayFx(usingNitro) {
     ctx.globalAlpha = 0.88 * fade;
     ctx.translate(W / 2, H * 0.80);
     ctx.transform(1, 0, 0, 0.34, 0, 0);
-    ctx.font = `900 italic ${H * 0.16}px system-ui`;
+    ctx.font = `300 ${H * 0.15}px system-ui`;
     ctx.textAlign = 'center';
     ctx.lineWidth = H * 0.012; ctx.strokeStyle = 'rgba(20,16,40,.6)';
     ctx.strokeText(label, 0, 0);
@@ -2807,11 +2802,10 @@ function draw(usingNitro) {
   // ----- céu de pôr do sol -----
   let grad = cachedGrad(`sky|${currentMap}|${H}`, () => {
     const g2 = ctx.createLinearGradient(0, 0, 0, horizon * 1.25);
-    if (neon) { g2.addColorStop(0, '#03041a'); g2.addColorStop(0.35, '#10164a'); g2.addColorStop(0.62, '#2c1a63'); g2.addColorStop(0.85, '#6d2470'); g2.addColorStop(1, '#a83a7d'); }
-    else if (costa) { g2.addColorStop(0, '#039be5'); g2.addColorStop(0.38, '#4fc3f7'); g2.addColorStop(0.72, '#b3e5fc'); g2.addColorStop(0.92, '#e8f9ff'); g2.addColorStop(1, '#fff3d6'); }
-    else {
-      g2.addColorStop(0, '#1d2a63'); g2.addColorStop(0.30, '#4a3a86'); g2.addColorStop(0.52, '#9a4a8f');
-      g2.addColorStop(0.72, '#e56a7a'); g2.addColorStop(0.88, '#ff9d5c'); g2.addColorStop(1, '#ffe3a1');
+    if (neon) { g2.addColorStop(0, '#0c1018'); g2.addColorStop(0.4, '#1c2432'); g2.addColorStop(0.75, '#2e3642'); g2.addColorStop(1, '#3c4148'); }
+    else if (costa) { g2.addColorStop(0, '#4d8ab4'); g2.addColorStop(0.4, '#8ab4cc'); g2.addColorStop(0.75, '#c4d8e0'); g2.addColorStop(1, '#e6ecea'); }
+    else { // v12 dia natural (antes: pôr do sol saturado)
+      g2.addColorStop(0, '#4a7cae'); g2.addColorStop(0.4, '#84a8c2'); g2.addColorStop(0.75, '#bccfd8'); g2.addColorStop(1, '#dfe7ea');
     }
     return g2;
   });
@@ -2827,10 +2821,10 @@ function draw(usingNitro) {
     ctx.globalAlpha = 1;
   }
   // sol (ou lua, na Noite Neon) com glow
-  const sunX = W * 0.72 - curve * 0.25, sunY = costa ? horizon * 0.30 : neon ? horizon * 0.34 : horizon * 0.82;
-  ctx.globalAlpha = neon ? 0.55 : 0.95;
+  const sunX = W * 0.72 - curve * 0.25, sunY = neon ? horizon * 0.34 : horizon * 0.30; // sol alto de dia
+  ctx.globalAlpha = neon ? 0.42 : 0.55;
   ctx.drawImage(glowSprite, sunX - H * 0.30, sunY - H * 0.30, H * 0.60, H * 0.60); // glow pré-renderizado
-  ctx.globalAlpha = neon ? 0.30 : 0.45; // halo largo (atmosfera)
+  ctx.globalAlpha = neon ? 0.20 : 0.26; // halo largo (atmosfera)
   ctx.drawImage(glowSprite, sunX - H * 0.62, sunY - H * 0.62, H * 1.24, H * 1.24);
   ctx.globalAlpha = 1;
   ctx.fillStyle = neon ? '#f4f1de' : '#fffbe8';
@@ -2840,9 +2834,6 @@ function draw(usingNitro) {
     for (const [ox, oy, r] of [[-0.012, -0.008, 0.010], [0.014, 0.012, 0.008], [0.004, -0.02, 0.006]]) {
       ctx.beginPath(); ctx.arc(sunX + ox * H, sunY + oy * H, r * H, 0, 7); ctx.fill();
     }
-  } else if (!costa) { // núcleo quente do pôr do sol
-    ctx.fillStyle = 'rgba(255,190,110,.85)';
-    ctx.beginPath(); ctx.arc(sunX, sunY, H * 0.026, 0, 7); ctx.fill();
   }
   if (!neon) { // passarinhos ao longe (2 arcos por ave, baratíssimo)
     ctx.strokeStyle = costa ? 'rgba(20,60,90,.55)' : 'rgba(40,26,60,.6)';
@@ -2863,20 +2854,20 @@ function draw(usingNitro) {
     let fx = (hash(i * 13 + 2) * 1.35 - me.progress * speed) % 1.35;
     if (fx < 0) fx += 1.35;
     const cw = W * (0.16 + hash(i * 7) * 0.17), ch = cw * 0.40;
-    ctx.globalAlpha = (neon ? 0.30 : 0.42) + hash(i * 3) * 0.30;
-    ctx.drawImage(neon ? cloudNight : costa ? cloudSprite : cloudSunset, fx * W - cw * 0.6 - curve * 0.12 * (i % 3), horizon * (0.05 + hash(i * 11) * 0.42), cw, ch);
+    ctx.globalAlpha = (neon ? 0.22 : 0.34) + hash(i * 3) * 0.24;
+    ctx.drawImage(neon ? cloudNight : cloudSprite, fx * W - cw * 0.6 - curve * 0.12 * (i % 3), horizon * (0.05 + hash(i * 11) * 0.42), cw, ch);
   }
   for (let i = 0; i < 4; i++) { // camada distante de nuvens (profundidade)
     let fx = (hash(i * 41 + 5) * 1.3 - me.progress * 0.000006) % 1.3;
     if (fx < 0) fx += 1.3;
     const cw = W * (0.10 + hash(i * 7) * 0.08);
     ctx.globalAlpha = neon ? 0.16 : 0.30;
-    ctx.drawImage(neon ? cloudNight : costa ? cloudSprite : cloudSunset, fx * W - cw * 0.5, horizon * (0.02 + hash(i * 19) * 0.20), cw, cw * 0.4);
+    ctx.drawImage(neon ? cloudNight : cloudSprite, fx * W - cw * 0.5, horizon * (0.02 + hash(i * 19) * 0.20), cw, cw * 0.4);
   }
   ctx.globalAlpha = 1;
   // montanhas em 2 camadas de parallax (profundidade atrás da cidade/praia)
   for (const layer of [{ f: 0.10, amp: 0.30, a: 0.35 }, { f: 0.22, amp: 0.20, a: 0.55 }]) {
-    ctx.fillStyle = costa ? `rgba(46,125,50,${layer.a})` : neon ? `rgba(20,22,58,${layer.a + 0.15})` : `rgba(58,44,92,${layer.a})`;
+    ctx.fillStyle = costa ? `rgba(84,110,88,${layer.a})` : neon ? `rgba(30,36,46,${layer.a + 0.15})` : `rgba(104,124,140,${layer.a})`; // perspectiva aérea
     ctx.beginPath(); ctx.moveTo(-48, horizon);
     const step = W / 7, offM = (me.progress * layer.f) % step, seg0 = Math.floor(me.progress * layer.f / step);
     for (let i = 0; i <= 8; i++) {
@@ -2889,7 +2880,7 @@ function draw(usingNitro) {
   if (costa) {
     // mar azul com brilho + montanhas verdes ao fundo
     grad = cachedGrad(`sea|${H}`, () => { const g2 = ctx.createLinearGradient(0, horizon * 0.86, 0, horizon);
-      g2.addColorStop(0, '#4fc3f7'); g2.addColorStop(1, '#0288d1'); return g2; });
+      g2.addColorStop(0, '#6d9cb8'); g2.addColorStop(1, '#3d6d8c'); return g2; });
     ctx.fillStyle = grad; ctx.fillRect(-48, horizon * 0.86, W + 96, horizon * 0.14 + 2);
     ctx.fillStyle = 'rgba(255,255,255,.5)';
     for (let i = 0; i < 8; i++) ctx.fillRect(hash(i * 7 + Math.floor(me.progress / 60)) * W, horizon * (0.88 + hash(i * 3) * 0.10), W * 0.03, 2);
@@ -2902,7 +2893,7 @@ function draw(usingNitro) {
       ctx.beginPath(); ctx.moveTo(bx - bs * 0.12, by - bs * 1.25); ctx.lineTo(bx - bs * 0.12, by); ctx.lineTo(bx - bs * 0.7, by); ctx.closePath(); ctx.fill();
       ctx.fillStyle = '#37474f'; ctx.fillRect(bx - bs * 0.75, by, bs * 1.7, bs * 0.22);
     }
-    for (const [fx, fh, col] of [[0.08, 0.34, '#66bb6a'], [0.30, 0.46, '#43a047'], [0.82, 0.40, '#558b2f'], [0.98, 0.30, '#66bb6a']]) {
+    for (const [fx, fh, col] of [[0.08, 0.34, '#6d8a72'], [0.30, 0.46, '#5d7d64'], [0.82, 0.40, '#647f5e'], [0.98, 0.30, '#6d8a72']]) {
       ctx.fillStyle = col; ctx.beginPath();
       const mx = W * fx - curve * 0.3;
       ctx.moveTo(mx - W * 0.16, horizon); ctx.lineTo(mx, horizon - horizon * fh); ctx.lineTo(mx + W * 0.16, horizon);
@@ -2912,9 +2903,9 @@ function draw(usingNitro) {
   // chão: praça ao entardecer (cidade) ou areia/grama (costa)
   grad = cachedGrad(`ground|${currentMap}|${H}`, () => {
     const g2 = ctx.createLinearGradient(0, horizon, 0, H);
-    if (neon) { g2.addColorStop(0, '#2a2350'); g2.addColorStop(0.4, '#1b1740'); g2.addColorStop(1, '#0d0b26'); }
-    else if (costa) { g2.addColorStop(0, '#ffe0b2'); g2.addColorStop(0.35, '#a5d6a7'); g2.addColorStop(1, '#558b2f'); }
-    else { g2.addColorStop(0, '#8a6a72'); g2.addColorStop(0.35, '#6b5266'); g2.addColorStop(1, '#3d3249'); }
+    if (neon) { g2.addColorStop(0, '#2a2e36'); g2.addColorStop(0.4, '#1e222a'); g2.addColorStop(1, '#14161c'); }
+    else if (costa) { g2.addColorStop(0, '#dcc9a4'); g2.addColorStop(0.35, '#93a87e'); g2.addColorStop(1, '#5d7d4e'); }
+    else { g2.addColorStop(0, '#8f8a80'); g2.addColorStop(0.35, '#74706a'); g2.addColorStop(1, '#4c4a46'); }
     return g2;
   });
   ctx.fillStyle = grad; ctx.fillRect(-48, horizon, W + 96, H - horizon + 12);
@@ -2922,15 +2913,15 @@ function draw(usingNitro) {
   for (let i = 0; i < 8; i++) {
     const p = Math.pow(((i + (me.progress % 30) / 30) / 8), 2.1);
     const y = horizon + p * (H - horizon);
-    ctx.fillStyle = neon ? (i % 2 ? 'rgba(0,229,255,.05)' : 'rgba(255,46,136,.05)') : i % 2 ? 'rgba(255,190,150,.06)' : 'rgba(20,10,40,.10)';
+    ctx.fillStyle = i % 2 ? 'rgba(255,255,255,.035)' : 'rgba(20,22,24,.07)';
     ctx.fillRect(-48, y, W + 96, Math.max(1, p * H * 0.028));
   }
 
   // neblina de profundidade no horizonte (gradiente em cache)
   ctx.fillStyle = cachedGrad(`fog|${currentMap}|${Math.round(H)}|${Math.round(horizon)}`, () => {
     const g2 = ctx.createLinearGradient(0, horizon - H * 0.07, 0, horizon + H * 0.10);
-    const rgb = costa ? '225,245,254' : neon ? '150,120,255' : '255,190,150';
-    g2.addColorStop(0, `rgba(${rgb},0)`); g2.addColorStop(0.45, `rgba(${rgb},.38)`); g2.addColorStop(1, `rgba(${rgb},0)`);
+    const rgb = neon ? '70,80,94' : '216,226,230'; // névoa atmosférica natural
+    g2.addColorStop(0, `rgba(${rgb},0)`); g2.addColorStop(0.45, `rgba(${rgb},.34)`); g2.addColorStop(1, `rgba(${rgb},0)`);
     return g2;
   });
   ctx.fillRect(-48, horizon - H * 0.07, W + 96, H * 0.17);
@@ -2983,14 +2974,14 @@ function draw(usingNitro) {
     const distMid = VIEW * (1 - Math.pow((p0 + p1) / 2, 1 / 2.35));
     const segIdx = Math.floor((me.progress + distMid) / 14);
     // calçadas de pedra dos dois lados
-    trap(a.cx - a.half * 1.30, a.cx + a.half * 1.30, b.cx - b.half * 1.30, b.cx + b.half * 1.30, costa ? (segIdx % 2 ? '#ffe8c2' : '#f7d9a0') : neon ? (segIdx % 2 ? '#3a3468' : '#322c5c') : (segIdx % 2 ? '#9b8b84' : '#8d7d78'));
+    trap(a.cx - a.half * 1.30, a.cx + a.half * 1.30, b.cx - b.half * 1.30, b.cx + b.half * 1.30, costa ? (segIdx % 2 ? '#d8c8a8' : '#cbb894') : neon ? (segIdx % 2 ? '#3c4048' : '#34383f') : (segIdx % 2 ? '#a09c94' : '#948f88')); // calçada de concreto
     // zebra vermelha/branca
-    const zebra = neon ? (segIdx % 2 ? '#ff2e88' : '#00e5ff') : segIdx % 2 ? '#e53935' : '#f5f5f5';
+    const zebra = segIdx % 2 ? '#a63a34' : '#e2e2de'; // zebra gasta de rua real
     trap(a.cx - a.half * 1.08, a.cx - a.half, b.cx - b.half * 1.08, b.cx - b.half, zebra);
     trap(a.cx + a.half, a.cx + a.half * 1.08, b.cx + b.half, b.cx + b.half * 1.08, zebra);
     // trechos de paralelepípedo alternando com asfalto molhado
     const cobble = currentMap === 'cidade' && Math.floor((me.progress + distMid) / 380) % 2 === 1;
-    trap(a.cx - a.half, a.cx + a.half, b.cx - b.half, b.cx + b.half, cobble ? '#4a3f42' : costa ? (segIdx % 2 ? '#3a4152' : '#333a4a') : neon ? (segIdx % 2 ? '#1d2140' : '#181c36') : (segIdx % 2 ? '#2c2f3d' : '#262936'));
+    trap(a.cx - a.half, a.cx + a.half, b.cx - b.half, b.cx + b.half, cobble ? '#4c4844' : neon ? (segIdx % 2 ? '#26292f' : '#212429') : (segIdx % 2 ? '#383b3e' : '#333639')); // asfalto cinza natural
     ctx.save(); ctx.globalAlpha = cobble ? 0.85 : 0.45;
     trap(a.cx - a.half, a.cx + a.half, b.cx - b.half, b.cx + b.half, cobble ? cobblePattern : roadPattern);
     ctx.restore();
@@ -3007,9 +2998,8 @@ function draw(usingNitro) {
     const top = geom(0, _top), bot = geom(1, _bot);
     grad = cachedGrad(`shine|${currentMap}|${H}`, () => {
       const g2 = ctx.createLinearGradient(0, horizon, 0, H);
-      if (neon) { g2.addColorStop(0, 'rgba(120,90,255,.30)'); g2.addColorStop(0.45, 'rgba(0,229,255,.10)'); g2.addColorStop(1, 'rgba(4,4,20,.22)'); }
-      else if (costa) { g2.addColorStop(0, 'rgba(255,255,255,.20)'); g2.addColorStop(1, 'rgba(20,40,60,.08)'); }
-      else { g2.addColorStop(0, 'rgba(255,170,120,.34)'); g2.addColorStop(0.4, 'rgba(255,150,170,.10)'); g2.addColorStop(1, 'rgba(10,8,30,.20)'); }
+      if (neon) { g2.addColorStop(0, 'rgba(190,205,215,.16)'); g2.addColorStop(1, 'rgba(8,10,14,.20)'); }
+      else { g2.addColorStop(0, 'rgba(255,255,255,.14)'); g2.addColorStop(1, 'rgba(24,28,32,.08)'); } // brilho especular sutil
       return g2;
     });
     ctx.fillStyle = grad; ctx.beginPath();
@@ -3017,13 +3007,13 @@ function draw(usingNitro) {
     ctx.lineTo(bot.cx + bot.half, H); ctx.lineTo(bot.cx - bot.half, H);
     ctx.closePath(); ctx.fill();
     // brilho central do asfalto + filetes luminosos nas bordas (clima arcade)
-    ctx.fillStyle = neon ? 'rgba(0,229,255,.10)' : costa ? 'rgba(255,255,255,.10)' : 'rgba(255,190,140,.13)';
+    ctx.fillStyle = 'rgba(255,255,255,.06)';
     ctx.beginPath();
     ctx.moveTo(top.cx - top.half * 0.30, horizon); ctx.lineTo(top.cx + top.half * 0.30, horizon);
     ctx.lineTo(bot.cx + bot.half * 0.42, H); ctx.lineTo(bot.cx - bot.half * 0.42, H);
     ctx.closePath(); ctx.fill();
     for (const sd of [-1, 1]) {
-      ctx.fillStyle = neon ? (sd < 0 ? 'rgba(0,229,255,.55)' : 'rgba(255,46,136,.55)') : 'rgba(255,220,170,.30)';
+      ctx.fillStyle = 'rgba(232,235,238,.22)';
       ctx.beginPath();
       ctx.moveTo(top.cx + sd * top.half * 1.005, horizon); ctx.lineTo(top.cx + sd * top.half * 1.035, horizon);
       ctx.lineTo(bot.cx + sd * bot.half * 1.035, H); ctx.lineTo(bot.cx + sd * bot.half * 1.005, H);
@@ -3053,12 +3043,12 @@ function draw(usingNitro) {
       ctx.moveTo(pA.x, pA.y); ctx.lineTo(pA.x, pA.y - hA);
       ctx.lineTo(pB.x, pB.y - hB); ctx.lineTo(pB.x, pB.y);
       ctx.closePath(); ctx.fill();
-      ctx.fillStyle = costa ? (seg % 2 ? '#00acc1' : '#ffffff') : neon ? (seg % 2 ? '#00e5ff' : '#ff2e88') : (seg % 2 ? '#e53935' : '#f5f2ec'); // faixa superior
+      ctx.fillStyle = seg % 2 ? '#a63a34' : '#e2e2de'; // faixa superior gasta
       ctx.beginPath();
       ctx.moveTo(pA.x, pA.y - hA); ctx.lineTo(pA.x, pA.y - hA * 0.78);
       ctx.lineTo(pB.x, pB.y - hB * 0.78); ctx.lineTo(pB.x, pB.y - hB);
       ctx.closePath(); ctx.fill();
-      ctx.fillStyle = 'rgba(255,190,140,.28)'; // luz do entardecer no topo
+      ctx.fillStyle = 'rgba(255,252,244,.20)'; // luz do dia no topo
       ctx.fillRect(Math.min(pA.x, pB.x), Math.min(pA.y - hA, pB.y - hB), Math.abs(pB.x - pA.x) + 1, Math.max(1, hB * 0.10));
       // guard-rail contínuo sobre a barreira (profundidade)
       ctx.strokeStyle = 'rgba(230,238,248,.75)'; ctx.lineWidth = Math.max(1, hB * 0.10);
@@ -3136,7 +3126,7 @@ function draw(usingNitro) {
       for (const side of [-1, 1]) {
         const tx = pr.cx + side * pr.half * 1.22;
         ctx.fillStyle = '#1b2030'; ctx.fillRect(tx - 11 * s, topY - 14 * s, 22 * s, pr.y - topY + 14 * s);
-        ctx.fillStyle = side < 0 ? '#ff2e88' : '#00e5ff'; ctx.fillRect(tx - 11 * s, topY - 14 * s, 22 * s, 7 * s);
+        ctx.fillStyle = '#3a4048'; ctx.fillRect(tx - 11 * s, topY - 14 * s, 22 * s, 7 * s);
         const blink = Math.floor(performance.now() / 240 + (side > 0 ? 1 : 0)) % 2 === 0;
         ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = blink ? 0.95 : 0.25;
         ctx.drawImage(glowSprite, tx - 30 * s, topY - 46 * s, 60 * s, 60 * s);
@@ -3159,12 +3149,12 @@ function draw(usingNitro) {
         ctx.fillRect(pr.cx - pr.half * 1.22 + i * cell, topY + 52 * s - (r2 + 1) * cell, cell, cell);
       }
       if (pr.p > 0.06) {
-        ctx.font = `900 italic ${clamp(34 * s, 8, H * 0.075)}px system-ui`;
+        ctx.font = `600 ${clamp(34 * s, 8, H * 0.075)}px system-ui`;
         ctx.textAlign = 'center';
         ctx.lineWidth = Math.max(2, 5 * s); ctx.strokeStyle = 'rgba(0,0,0,.7)';
-        ctx.strokeText('🏁 CHEGADA 🏁', pr.cx, topY + 40 * s);
-        ctx.fillStyle = '#ffd54a';
-        ctx.fillText('🏁 CHEGADA 🏁', pr.cx, topY + 40 * s);
+        ctx.strokeText('CHEGADA', pr.cx, topY + 40 * s);
+        ctx.fillStyle = '#f2f3f4';
+        ctx.fillText('CHEGADA', pr.cx, topY + 40 * s);
       }
       // linha de chegada no chão
       const a = geom(pr.p, _ga), b = geom(Math.min(1, pr.p + 0.02), _gb);
@@ -3225,9 +3215,9 @@ function draw(usingNitro) {
         const s2 = Math.max(4, pr.p * H * 0.085);
         const pulse = 0.65 + 0.35 * Math.sin(performance.now() / 160 - i * 1.2);
         ctx.save(); // brilho sem shadowBlur (caríssimo no canvas do iPhone): halo translúcido atrás
-        ctx.fillStyle = `rgba(57,255,106,${0.28 * pulse})`;
+        ctx.fillStyle = `rgba(216,169,30,${0.20 * pulse})`;
         ctx.beginPath(); ctx.ellipse(pr.x, pr.y - pr.p * H * 0.10, s2 * 1.5, s2 * 0.85, 0, 0, 7); ctx.fill();
-        ctx.fillStyle = `rgba(57,255,106,${0.92 * pulse})`;
+        ctx.fillStyle = `rgba(216,169,30,${0.88 * pulse})`; // placa amarela de curva
         for (let cix = 0; cix < 3; cix++) {
           const cxp = pr.x + dir * (cix - 1) * s2 * 0.62, cyp = pr.y - pr.p * H * 0.10;
           ctx.beginPath();
@@ -3370,14 +3360,14 @@ function draw(usingNitro) {
   // textos de incentivo estilo arcade
   for (const pop of popups) {
     const k = pop.t / pop.life;
-    const scale = k < 0.18 ? 0.4 + (k / 0.18) * 0.85 : 1.25 - (k - 0.18) * 0.28;
+    const scale = k < 0.18 ? 0.72 + (k / 0.18) * 0.28 : 1.0 - (k - 0.18) * 0.10; // entrada suave, sem salto arcade
     ctx.save();
     ctx.translate(W * 0.70, H * (0.30 - k * 0.05));
     ctx.rotate(pop.rot); ctx.scale(scale, scale);
     ctx.globalAlpha = k > 0.75 ? 1 - (k - 0.75) / 0.25 : 1;
-    ctx.font = `900 italic ${H * 0.062}px system-ui`;
+    ctx.font = `600 ${H * 0.052}px system-ui`;
     ctx.textAlign = 'center';
-    ctx.lineWidth = H * 0.010; ctx.strokeStyle = 'rgba(10,8,30,.85)';
+    ctx.lineWidth = H * 0.007; ctx.strokeStyle = 'rgba(12,14,16,.75)';
     ctx.strokeText(pop.text, 0, 0);
     ctx.fillStyle = pop.color;
     ctx.fillText(pop.text, 0, 0);
@@ -3394,7 +3384,7 @@ function draw(usingNitro) {
     ctx.globalAlpha = 0.88 * fade;
     ctx.translate(W / 2, H * 0.80);
     ctx.transform(1, 0, 0, 0.34, 0, 0); // deitado no asfalto
-    ctx.font = `900 italic ${H * 0.16}px system-ui`;
+    ctx.font = `300 ${H * 0.15}px system-ui`;
     ctx.textAlign = 'center';
     ctx.lineWidth = H * 0.012; ctx.strokeStyle = 'rgba(20,16,40,.6)';
     ctx.strokeText(label, 0, 0);

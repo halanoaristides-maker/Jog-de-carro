@@ -1,8 +1,10 @@
-// Asfalto Neon 10.0 — renderizador 3D + showroom/pódio do menu (WebGL/Three.js) da corrida.
-// v10.0: reflexos dinâmicos reais via CubeCamera (a aproximação viável na web
-// ao ray tracing de console — WebGL no iPhone não tem RT de hardware),
-// pintura física multicamada com clearcoat, exposição adaptativa (pupila)
-// e clima/atmosfera dinâmicos. Preset Básico desliga o pesado; Ultra liga tudo.
+// Asfalto Neon 12.0 — renderizador 3D + showroom/pódio do menu (WebGL/Three.js).
+// v12.0: direção fotorrealista/natural — grade de cor fiel (sem saturação
+// quente da v11), luz de câmera (ACES + exposição calibrada), materiais com
+// textura (asfalto granulado, concreto com juntas, fachadas com sujeira),
+// carros detalhados e motion blur discreto. Mantém reflexos dinâmicos via
+// CubeCamera, pintura clearcoat, pupila adaptativa e clima dinâmico da v10,
+// e a gameplay arcade da v11 (que vive no game.js).
 // Arte e modelos 100% originais e procedurais (texturas e geometria geradas
 // por código). Se o Three.js (CDN) ou o WebGL falharem, `supported` fica
 // false e o game.js mantém o renderizador canvas 2D — menu, multiplayer,
@@ -19,7 +21,7 @@
   const elevAt = s => Math.sin(s * 6.2831853 * 2 / 4200) * 4.4
     + Math.sin(s * 6.2831853 * 5 / 4200 + 1.7) * 1.7
     + Math.sin(s * 6.2831853 * 11 / 4200 + 0.6) * 0.5;
-  const CAMERA_BACK = 7.3; // v11.0: câmera arcade baixa e perto (sensação de velocidade)
+  const CAMERA_BACK = 7.9; // v12.0: câmera estável estilo foto/vídeo real (um pouco mais recuada que a v11)
 
   let renderer = null, scene = null, camera = null, canvasEl = null;
   let supported = false, builtMap = null, quality = 1, frameEma = 16, qualTimer = 0;
@@ -35,12 +37,15 @@
     ultra:  { shadow: 4096, particle: 1.45, detail: 1.30, fogFar: 1.18, env: 1.45, clouds: 44, cube: 128, cubeRace: true,  clearcoat: 1,    weather: 1 },
   };
   const preset = () => PRESETS[presetName] || PRESETS.alto;
+  // v12.0 grade natural de câmera: cores fiéis, contraste suave, brancos
+  // neutros — nada da saturação quente/arcade da v11.
+  const GRADE = { name: 'natural-photo', saturation: 1.0, warmth: 0, contrast: 'soft', exposureBase: 1.0 };
   let sunLight = null, hemiLight = null, neonFill1 = null, neonFill2 = null, skyMat = null, sunSprite = null, cloudGroup = null;
   let mountainGroup = null, stars = null, lampGlows = [], streaks = [], chevrons = [];
   let cloudLayer2 = null, rainPts = null, roadMatRef = null, seaMatRef = null;
   // v10.0: reflexo dinâmico (CubeCamera) + clima/exposição adaptativa
   let cubeCam = null, cubeRT = null, cubeRes = 0, cubeTimer = 0, cubeUpdates = 0, cubeInRace = false;
-  let weather = null, exposureCur = 1.12, exposureTarget = 1.12, tunnelExitAt = -99, raceClock = 0;
+  let weather = null, exposureCur = 1.0, exposureTarget = 1.0, tunnelExitAt = -99, raceClock = 0;
   let viaducts = [], trafficLights = [], finishGantry = null, startGantry = null;
   let playerCar = null, playerKey = '';
   const rivalCars = new Map();        // id -> {group, key, label, labelName, wheels[]}
@@ -69,7 +74,7 @@
   }
   function asphaltTex(map) {
     return makeTex(512, 512, (g, w, h) => {
-      const base = ({ neon: '#171a2e', costa: '#343b4a', mossoro: '#33302e', barcelona: '#2e3238', monaco: '#26282e', canberra: '#2f3338' })[map] || '#2b2f3a';
+      const base = ({ neon: '#23242c', costa: '#3a3d40', mossoro: '#3b3835', barcelona: '#36393c', monaco: '#313336', canberra: '#383b3a' })[map] || '#35383b'; // v12 cinza natural de asfalto
       g.fillStyle = base; g.fillRect(0, 0, w, h);
       // faixas de desgaste onde os pneus passam (5 faixas)
       for (let lane = 0; lane < 5; lane++) {
@@ -80,7 +85,17 @@
         grad.addColorStop(1, 'rgba(0,0,0,0)');
         g.fillStyle = grad; g.fillRect(cx - w / 10, 0, w / 5, h);
       }
-      noiseOver(g, w, h, 5200, 0.16, true);
+      noiseOver(g, w, h, 9000, 0.13, true); // granulação fina do agregado
+      for (let i = 0; i < 260; i++) { // pedrinhas claras/escuras do asfalto
+        g.fillStyle = Math.random() > 0.5 ? 'rgba(210,214,218,.20)' : 'rgba(12,13,15,.28)';
+        g.beginPath(); g.arc(Math.random() * w, Math.random() * h, 0.8 + Math.random() * 1.8, 0, 7); g.fill();
+      }
+      for (let i = 0; i < 5; i++) { // manchas de óleo/água secas
+        const ox = Math.random() * w, oy = Math.random() * h, orad = 22 + Math.random() * 55;
+        const og = g.createRadialGradient(ox, oy, 2, ox, oy, orad);
+        og.addColorStop(0, 'rgba(10,11,13,.30)'); og.addColorStop(1, 'rgba(10,11,13,0)');
+        g.fillStyle = og; g.beginPath(); g.arc(ox, oy, orad, 0, 7); g.fill();
+      }
       // remendos e rachaduras
       g.strokeStyle = 'rgba(0,0,0,.4)'; g.lineWidth = 1.4;
       for (let i = 0; i < 7; i++) {
@@ -91,28 +106,35 @@
       g.fillStyle = 'rgba(0,0,0,.20)';
       for (let i = 0; i < 4; i++) g.fillRect(Math.random() * w, Math.random() * h, 40 + Math.random() * 90, 26 + Math.random() * 60);
       // linhas de borda contínuas
-      g.fillStyle = 'rgba(245,248,255,.95)';
+      g.fillStyle = 'rgba(232,235,238,.82)'; // faixa de borda gasta
       g.fillRect(w * 0.012, 0, 6, h); g.fillRect(w * 0.988 - 6, 0, 6, h);
+      noiseOver(g, w, h, 500, 0.20, false); // desgaste sobre a pintura das faixas
       // divisórias tracejadas das 5 faixas (tracejado ao longo do comprimento)
       for (let lane = 1; lane < 5; lane++) {
         const x = lane * w / 5;
-        g.fillStyle = lane === 2 && map === 'cidade' ? 'rgba(255,205,60,.95)' : 'rgba(245,248,255,.92)';
+        g.fillStyle = lane === 2 && map === 'cidade' ? 'rgba(214,178,84,.85)' : 'rgba(232,235,238,.80)';
         g.fillRect(x - 3.5, h * 0.06, 7, h * 0.42);
       }
     }, { repeat: true });
   }
   function sidewalkTex(map) {
     return makeTex(256, 256, (g, w, h) => {
-      g.fillStyle = ({ neon: '#2c2a4a', costa: '#e8d9b8', mossoro: '#b8a888', barcelona: '#a89a8c', monaco: '#8e929c', canberra: '#9aa48e' })[map] || '#9a948c'; g.fillRect(0, 0, w, h);
-      noiseOver(g, w, h, 1500, 0.10, true);
-      g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 3;
+      g.fillStyle = ({ neon: '#3a3c44', costa: '#cfc4ae', mossoro: '#b3a58e', barcelona: '#a99f92', monaco: '#9aa0a6', canberra: '#a8b09e' })[map] || '#a3a09a'; g.fillRect(0, 0, w, h); // concreto natural
+      noiseOver(g, w, h, 3200, 0.11, true);
+      for (let i = 0; i < 7; i++) { // sujeira/umidade no concreto
+        const ox = Math.random() * w, oy = Math.random() * h, orad = 18 + Math.random() * 46;
+        const og = g.createRadialGradient(ox, oy, 2, ox, oy, orad);
+        og.addColorStop(0, 'rgba(52,50,44,.22)'); og.addColorStop(1, 'rgba(52,50,44,0)');
+        g.fillStyle = og; g.beginPath(); g.arc(ox, oy, orad, 0, 7); g.fill();
+      }
+      g.strokeStyle = 'rgba(40,40,38,.45)'; g.lineWidth = 3; // juntas do concreto
       for (let i = 0; i <= 4; i++) { g.beginPath(); g.moveTo(0, i * h / 4); g.lineTo(w, i * h / 4); g.stroke(); }
       g.beginPath(); g.moveTo(w / 2, 0); g.lineTo(w / 2, h); g.stroke();
     }, { repeat: true });
   }
   function groundTex(map) {
     return makeTex(256, 256, (g, w, h) => {
-      g.fillStyle = ({ neon: '#14122e', costa: '#7fae56', mossoro: '#8a7a4e', barcelona: '#6e7a5e', monaco: '#4e5a52', canberra: '#5e8a4a' })[map] || '#5d5a52'; g.fillRect(0, 0, w, h);
+      g.fillStyle = ({ neon: '#1d2026', costa: '#7d9a5c', mossoro: '#97865e', barcelona: '#77806a', monaco: '#5d6b5e', canberra: '#6d9160' })[map] || '#6a6a60'; g.fillRect(0, 0, w, h);
       noiseOver(g, w, h, 2600, 0.14, true);
       if (['costa', 'canberra', 'barcelona'].includes(map)) for (let i = 0; i < 500; i++) {
         g.strokeStyle = `rgba(${40 + Math.random() * 60},${120 + Math.random() * 70},40,.5)`;
@@ -121,14 +143,14 @@
       }
     }, { repeat: true });
   }
-  const FACADES = {
-    cidade: ['#cbb9a0', '#b8c4cc', '#d6c8b4', '#aebfc9', '#c9b8a6', '#bcc8d2'],
-    costa: ['#f2e4c8', '#dceef2', '#f6d9c0', '#e6f0e2', '#f2e8d8', '#d8e8ee'],
-    neon: ['#23264a', '#2b2350', '#1e2a4a', '#33204e', '#22284e', '#2a2a55'],
-    mossoro: ['#e8dcc0', '#d9c8a8', '#f0e2c8', '#cbb894', '#e2d2b2', '#d4c2a0'],
-    barcelona: ['#d8c2a4', '#c9b096', '#e2d0b4', '#bfa888', '#d2bc9c', '#c4ac8e'],
-    monaco: ['#e6ddce', '#d8cdb8', '#efe6d4', '#cfc2aa', '#e0d4bc', '#d5c8ae'],
-    canberra: ['#dfe4da', '#ccd6c8', '#e8ece2', '#c2cec0', '#d8e0d2', '#ccd8cc'],
+  const FACADES = { // v12 tons naturais de fachada (sem saturação de desenho)
+    cidade: ['#c4b8a8', '#b4bcc0', '#cdc2b2', '#adb6ba', '#c0b2a2', '#b8c0c4'],
+    costa: ['#e6ddca', '#d8e2e2', '#e8d8c6', '#dde4da', '#e6e0d2', '#d4dee0'],
+    neon: ['#2c2f3a', '#332f42', '#2a3242', '#3a3044', '#2e3344', '#333644'],
+    mossoro: ['#ddd2ba', '#cdbda0', '#e4d8c0', '#c2b294', '#d8caae', '#cabca0'],
+    barcelona: ['#cdbba6', '#bda992', '#d6c6ae', '#b8a488', '#c9b69c', '#bfae94'],
+    monaco: ['#ded6c8', '#d0c6b4', '#e6dfd0', '#c8bda6', '#d8ceb8', '#cfc2aa'],
+    canberra: ['#d8dcd4', '#c6cec2', '#e2e6de', '#bcc6b8', '#d2d8ce', '#c6d0c4'],
   };
   function buildingTex(map, variant) {
     return makeTex(256, 512, (g, w, h) => {
@@ -138,7 +160,14 @@
       grad.addColorStop(0, 'rgba(0,0,0,.28)'); grad.addColorStop(0.18, 'rgba(255,255,255,.10)');
       grad.addColorStop(0.8, 'rgba(0,0,0,.05)'); grad.addColorStop(1, 'rgba(0,0,0,.34)');
       g.fillStyle = grad; g.fillRect(0, 0, w, h);
-      noiseOver(g, w, h, 700, 0.07, true);
+      noiseOver(g, w, h, 1600, 0.08, true);
+      for (let i = 0; i < 10; i++) { // escorrimento de chuva/sujeira na fachada
+        const x = Math.random() * w; g.fillStyle = 'rgba(60,58,52,.10)';
+        g.fillRect(x, Math.random() * h * 0.4, 3 + Math.random() * 7, h * (0.3 + Math.random() * 0.6));
+      }
+      const baseGrad = g.createLinearGradient(0, h * 0.78, 0, h); // base mais suja
+      baseGrad.addColorStop(0, 'rgba(40,38,34,0)'); baseGrad.addColorStop(1, 'rgba(40,38,34,.34)');
+      g.fillStyle = baseGrad; g.fillRect(0, h * 0.78, w, h * 0.22);
       const cols = 5 + (variant % 3), rows = 11 + (variant % 4);
       const litK = map === 'neon' ? 0.72 : map === 'cidade' ? 0.30 : 0.16;
       for (let r = 0; r < rows; r++) for (let cix = 0; cix < cols; cix++) {
@@ -146,21 +175,26 @@
         const ww = (w - 28) / cols - 11, hh = (h - 70) / rows - 13;
         const lit = hash(variant * 131 + r * 17 + cix * 7) < litK;
         const sky = hash(variant * 57 + r * 29 + cix * 11);
-        g.fillStyle = lit ? (sky > 0.5 ? '#ffd98a' : '#fff3c4')
-          : map === 'neon' ? '#0d1230' : sky > 0.55 ? '#9fc6dd' : '#5d7484';
+        g.fillStyle = lit ? (sky > 0.5 ? '#e8d9ae' : '#f2ead2')
+          : map === 'neon' ? '#161a24' : sky > 0.55 ? '#a8bfca' : '#5f6d74'; // vidro refletindo céu natural
         g.fillRect(x, y, ww, hh);
-        g.fillStyle = 'rgba(255,255,255,.35)'; // reflexo diagonal do vidro
+        g.fillStyle = 'rgba(255,255,255,.20)'; // reflexo diagonal suave do vidro
         g.beginPath(); g.moveTo(x, y + hh); g.lineTo(x + ww * 0.55, y); g.lineTo(x + ww, y); g.lineTo(x + ww * 0.45, y + hh); g.closePath(); g.fill();
         g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 2; g.strokeRect(x, y, ww, hh);
         if (variant % 2 === 0 && r % 3 === 1) { // sacada
           g.fillStyle = 'rgba(0,0,0,.30)'; g.fillRect(x - 3, y + hh, ww + 6, 5);
+          g.fillStyle = 'rgba(255,255,255,.14)'; g.fillRect(x - 3, y + hh, ww + 6, 1.5);
+        }
+        if (hash(variant * 91 + r * 13 + cix * 5) < 0.16) { // ar-condicionado/cortina
+          g.fillStyle = 'rgba(226,228,230,.85)'; g.fillRect(x + ww * 0.55, y + hh * 0.62, ww * 0.36, hh * 0.30);
+          g.fillStyle = 'rgba(0,0,0,.22)'; g.fillRect(x + ww * 0.55, y + hh * 0.62, ww * 0.36, 2);
         }
       }
       // térreo: vitrines/portas
       g.fillStyle = map === 'neon' ? '#120f2e' : 'rgba(30,34,44,.85)';
       g.fillRect(0, h - 46, w, 46);
       for (let i = 0; i < 4; i++) {
-        g.fillStyle = map === 'neon' ? ['#ff2e88', '#00e5ff', '#ffd54a', '#76ff03'][(variant + i) % 4] : 'rgba(170,215,235,.8)';
+        g.fillStyle = map === 'neon' ? ['#a34a68', '#4a7d8a', '#b39a54', '#5d7d4a'][(variant + i) % 4] : 'rgba(158,182,192,.8)';
         g.globalAlpha = map === 'neon' ? 0.85 : 0.75;
         g.fillRect(12 + i * (w - 24) / 4, h - 40, (w - 24) / 4 - 10, 32);
       }
@@ -177,25 +211,25 @@
   }
   function bannerTex(text) {
     return makeTex(1024, 128, (g, w, h) => {
-      g.fillStyle = '#141824'; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#1c1f24'; g.fillRect(0, 0, w, h);
       for (let x = 0; x < 32; x++) for (let y = 0; y < 2; y++) {
         g.fillStyle = (x + y) % 2 ? '#111' : '#fff';
         g.fillRect(x * w / 32, y * 16, w / 32, 16);
         g.fillRect(x * w / 32, h - (y + 1) * 16, w / 32, 16);
       }
-      g.font = '900 italic 64px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = '600 58px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
       g.lineWidth = 8; g.strokeStyle = 'rgba(0,0,0,.7)'; g.strokeText(text, w / 2, h / 2 + 2);
-      g.fillStyle = '#ffd54a'; g.fillText(text, w / 2, h / 2 + 2);
+      g.fillStyle = '#f2f3f4'; g.fillText(text, w / 2, h / 2 + 2);
     });
   }
-  function signTex(text, color) {
+  function signTex(text, color) { // v12 letreiro discreto de loja real (sem neon berrante)
     return makeTex(512, 160, (g, w, h) => {
-      g.fillStyle = 'rgba(8,8,24,.92)'; g.fillRect(0, 0, w, h);
-      g.strokeStyle = color; g.lineWidth = 6; g.strokeRect(8, 8, w - 16, h - 16);
-      g.font = '900 italic 84px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.shadowColor = color; g.shadowBlur = 26;
-      g.fillStyle = color; g.fillText(text, w / 2, h / 2 + 4);
-      g.shadowBlur = 0; g.fillStyle = '#fff'; g.globalAlpha = 0.85; g.fillText(text, w / 2, h / 2 + 4);
+      g.fillStyle = 'rgba(24,26,30,.94)'; g.fillRect(0, 0, w, h);
+      noiseOver(g, w, h, 220, 0.06, true);
+      g.strokeStyle = 'rgba(255,255,255,.28)'; g.lineWidth = 2; g.strokeRect(7, 7, w - 14, h - 14);
+      g.fillStyle = color; g.fillRect(0, h - 12, w, 12); // faixa fina da marca
+      g.font = '600 72px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillStyle = '#eceff1'; g.fillText(text, w / 2, h / 2 - 2);
     });
   }
   function radialTex(inner, outer) {
@@ -211,7 +245,7 @@
         const x = w * (0.16 + Math.random() * 0.68), y = h * (0.38 + Math.random() * 0.3);
         const r = 16 + Math.random() * 34;
         const grad = g.createRadialGradient(x, y, 1, x, y, r);
-        grad.addColorStop(0, 'rgba(255,255,255,.55)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+        grad.addColorStop(0, 'rgba(255,255,255,.42)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
         g.fillStyle = grad; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
       }
     });
@@ -236,30 +270,30 @@
   function paintMaterial(colorHex, accentHex) {
     const pr = preset();
     if (!pr.clearcoat || typeof THREE.MeshPhysicalMaterial !== 'function') {
-      const m = new THREE.MeshStandardMaterial({ color: new THREE.Color(colorHex), metalness: 0.82, roughness: 0.28, envMap, envMapIntensity: 1.25 });
+      const m = new THREE.MeshStandardMaterial({ color: new THREE.Color(colorHex), metalness: 0.45, roughness: 0.36, envMap, envMapIntensity: 1.0 });
       m.userData.reflective = true; return m;
     }
     const m = new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(colorHex),
-      metalness: 0.55, roughness: 0.34,
-      roughnessMap: flakeTex(), bumpMap: flakeTex(), bumpScale: 0.012,
-      clearcoat: pr.clearcoat, clearcoatRoughness: 0.10,
-      envMap, envMapIntensity: 1.75 * pr.env,
-      emissive: new THREE.Color(accentHex || '#000000'), emissiveIntensity: 0.035, // brilho perolizado sutil
+      metalness: 0.38, roughness: 0.40,
+      roughnessMap: flakeTex(), bumpMap: flakeTex(), bumpScale: 0.008,
+      clearcoat: pr.clearcoat, clearcoatRoughness: 0.055,
+      envMap, envMapIntensity: 1.30 * pr.env,
+      emissive: new THREE.Color('#000000'), emissiveIntensity: 0, // v12 sem brilho artificial na pintura
     });
     m.userData.reflective = true; m.userData.clearcoat = pr.clearcoat;
     return m;
   }
   function glassMaterial() {
     const pr = preset();
-    const opts = { color: 0x0c1420, metalness: 0.95, roughness: 0.06, envMap, envMapIntensity: 2.0 };
+    const opts = { color: 0x18222c, metalness: 0.90, roughness: 0.045, envMap, envMapIntensity: 1.55 }; // vidro refletindo o céu
     const m = (pr.clearcoat && typeof THREE.MeshPhysicalMaterial === 'function')
       ? new THREE.MeshPhysicalMaterial({ ...opts, clearcoat: 1, clearcoatRoughness: 0.04 })
       : new THREE.MeshStandardMaterial(opts);
     m.userData.reflective = true; return m;
   }
   function chromeMaterial() {
-    const m = new THREE.MeshStandardMaterial({ color: 0xd7dde6, metalness: 1, roughness: 0.14, envMap, envMapIntensity: 1.8 });
+    const m = new THREE.MeshStandardMaterial({ color: 0xc9ced4, metalness: 1, roughness: 0.10, envMap, envMapIntensity: 1.35 });
     m.userData.reflective = true; return m;
   }
   // Aponta os materiais refletivos de um carro pra textura do CubeCamera
@@ -315,9 +349,9 @@
     });
   }
   function makeEnvMap(map) {
-    const top = map === 'neon' ? '#0a0e33' : map === 'costa' ? '#2f9be8' : '#3d7dc4';
-    const mid = map === 'neon' ? '#3a2060' : map === 'costa' ? '#bfe9ff' : '#cfe4f2';
-    const bot = map === 'neon' ? '#0d0b26' : '#4a4a44';
+    const top = map === 'neon' ? '#10141e' : map === 'costa' ? '#5d94bc' : '#5d84ac';
+    const mid = map === 'neon' ? '#2c3038' : map === 'costa' ? '#c4dbe6' : '#c9d6de';
+    const bot = map === 'neon' ? '#14161c' : '#55534c';
     const faces = [];
     for (let i = 0; i < 6; i++) {
       const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -328,14 +362,14 @@
       else { grad.addColorStop(0, top); grad.addColorStop(0.52, mid); grad.addColorStop(0.56, bot); grad.addColorStop(1, bot); }
       g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
       if (i !== 2 && i !== 3 && map !== 'neon') { // sol refletindo na pintura/vidro (v9: maior e mais forte)
-        const sg = g.createRadialGradient(44, 18, 1, 44, 18, 30);
-        sg.addColorStop(0, 'rgba(255,255,245,1)'); sg.addColorStop(0.35, 'rgba(255,240,200,.75)'); sg.addColorStop(1, 'rgba(255,240,200,0)');
+        const sg = g.createRadialGradient(44, 18, 1, 44, 18, 20);
+        sg.addColorStop(0, 'rgba(255,255,250,.95)'); sg.addColorStop(0.30, 'rgba(255,246,224,.55)'); sg.addColorStop(1, 'rgba(255,246,224,0)');
         g.fillStyle = sg; g.fillRect(0, 0, 64, 64);
-        g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(0, 30, 64, 3); // faixa do horizonte no verniz
+        g.fillStyle = 'rgba(255,255,255,.34)'; g.fillRect(0, 31, 64, 2); // faixa do horizonte no verniz
       }
-      if (map === 'neon' && i !== 2 && i !== 3) { // letreiros neon refletindo
-        g.fillStyle = i % 2 ? 'rgba(255,46,136,.8)' : 'rgba(0,229,255,.8)';
-        g.fillRect(8 + i * 6, 30, 16, 5);
+      if (map === 'neon' && i !== 2 && i !== 3) { // luzes da cidade refletindo, discretas
+        g.fillStyle = i % 2 ? 'rgba(214,170,120,.55)' : 'rgba(150,180,200,.55)';
+        g.fillRect(8 + i * 6, 30, 16, 4);
       }
       faces.push(c);
     }
@@ -428,8 +462,8 @@
     const dark = new THREE.MeshStandardMaterial({ color: 0x14161c, metalness: 0.4, roughness: 0.72 });
     const chrome = chromeMaterial();
     const accent = new THREE.MeshStandardMaterial({ color: new THREE.Color(ACCENTS[((variant % ACCENTS.length) + ACCENTS.length) % ACCENTS.length]), metalness: 0.6, roughness: 0.35, envMap, envMapIntensity: 1 });
-    const ledRed = new THREE.MeshStandardMaterial({ color: 0x330008, emissive: 0xff1638, emissiveIntensity: 2.4 });
-    const ledWhite = new THREE.MeshStandardMaterial({ color: 0x222222, emissive: 0xfff2cf, emissiveIntensity: 2.8 });
+    const ledRed = new THREE.MeshStandardMaterial({ color: 0x3a0d12, emissive: 0xc81e2e, emissiveIntensity: 1.7 });
+    const ledWhite = new THREE.MeshStandardMaterial({ color: 0x2a2e33, emissive: 0xf4ecd8, emissiveIntensity: 1.9 });
 
     const L = shape.len / 2, W = shape.width || 1.86;
     const paintParts = [{ geo: bodyGeometry(shape, W - 0.2, false), y: shape.suv }];
@@ -484,6 +518,25 @@
       { geo: box(0.52, 0.10, 0.06), x: 0.58, y: 0.56, z: -L - 0.01, ry: -0.18 },
     ];
     group.add(new THREE.Mesh(mergeParts(headParts), ledWhite));
+    // v12 detalhes realistas: grade, faróis com carcaça/lente, placa, maçanetas, saias
+    const detailParts = [
+      { geo: box(W * 0.62, 0.20, 0.07), y: 0.40, z: -L - 0.02 },                    // grade frontal
+      { geo: box(W * 0.30, 0.16, 0.04), y: 0.44, z: L + 0.07 },                     // placa traseira
+      { geo: box(0.06, 0.20, shape.len * 0.62), x: -(W / 2 + 0.01), y: 0.24, z: 0 }, // saia lateral
+      { geo: box(0.06, 0.20, shape.len * 0.62), x: (W / 2 + 0.01), y: 0.24, z: 0 },
+    ];
+    for (const sd of [-1, 1]) for (const hz of [-0.55, 0.45]) // maçanetas
+      detailParts.push({ geo: box(0.05, 0.045, 0.24), x: sd * (W / 2 + 0.035), y: 0.74 + shape.suv, z: hz });
+    group.add(new THREE.Mesh(mergeParts(detailParts), dark));
+    const plateMat = new THREE.MeshStandardMaterial({ color: 0xe8eaec, roughness: 0.5 });
+    group.add(new THREE.Mesh(mergeParts([{ geo: box(W * 0.26, 0.13, 0.02), y: 0.44, z: L + 0.095 }]), plateMat));
+    const lensParts = [ // lente interna dos faróis (projetor)
+      { geo: cyl(0.085, 0.085, 0.06, 14), x: -0.62, y: 0.56, z: -L - 0.045, rx: Math.PI / 2 },
+      { geo: cyl(0.085, 0.085, 0.06, 14), x: 0.62, y: 0.56, z: -L - 0.045, rx: Math.PI / 2 },
+      { geo: cyl(0.055, 0.055, 0.06, 12), x: -0.42, y: 0.56, z: -L - 0.045, rx: Math.PI / 2 },
+      { geo: cyl(0.055, 0.055, 0.06, 12), x: 0.42, y: 0.56, z: -L - 0.045, rx: Math.PI / 2 },
+    ];
+    group.add(new THREE.Mesh(mergeParts(lensParts), chrome));
     // escapamentos
     const exParts = [];
     const exXs = shape.exhaust === 0 ? [] : shape.exhaust === 1 ? [0.48] : shape.exhaust === 2 ? [-0.48, 0.48]
@@ -511,15 +564,22 @@
     const wheelGeo = mergeParts([
       { geo: cyl(wheelR, wheelR, 0.30, 22), rz: Math.PI / 2 },
     ]);
-    const hubGeo = mergeParts([
-      { geo: cyl(wheelR * 0.57, wheelR * 0.57, 0.32, 12), rz: Math.PI / 2 },
-      { geo: box(0.34, 0.40, 0.07) }, { geo: box(0.34, 0.40, 0.07), rx: Math.PI / 3 },
-      { geo: box(0.34, 0.40, 0.07), rx: -Math.PI / 3 },
+    const hubGeo = mergeParts([ // v12 raios finos + cubo
+      { geo: cyl(wheelR * 0.20, wheelR * 0.20, 0.34, 12), rz: Math.PI / 2 },
+      { geo: box(0.34, wheelR * 1.18, 0.055) }, { geo: box(0.34, wheelR * 1.18, 0.055), rx: Math.PI / 5 },
+      { geo: box(0.34, wheelR * 1.18, 0.055), rx: -Math.PI / 5 }, { geo: box(0.34, wheelR * 1.18, 0.055), rx: Math.PI * 0.4 },
+      { geo: box(0.34, wheelR * 1.18, 0.055), rx: -Math.PI * 0.4 },
     ]);
+    const discGeo = mergeParts([{ geo: cyl(wheelR * 0.52, wheelR * 0.52, 0.30, 20), rz: Math.PI / 2 }]); // disco de freio
+    const discMat = new THREE.MeshStandardMaterial({ color: 0x8f959c, metalness: 0.9, roughness: 0.38 });
+    const caliperMat = new THREE.MeshStandardMaterial({ color: 0x9e2b25, roughness: 0.5 });
     for (const [wx, wz, front] of [[-0.84, -1.42, 1], [0.84, -1.42, 1], [-0.84, 1.42, 0], [0.84, 1.42, 0]]) {
       const steerG = new THREE.Group(); steerG.position.set(wx * (W / 1.86), wheelR, wz);
       const spinG = new THREE.Group();
       const tire = new THREE.Mesh(wheelGeo, tireMat); tire.castShadow = true;
+      const disc = new THREE.Mesh(discGeo, discMat); spinG.add(disc);
+      const caliper = new THREE.Mesh(box(0.32, wheelR * 0.42, wheelR * 0.30), caliperMat);
+      caliper.position.set(0, wheelR * 0.30, wheelR * 0.34); steerG.add(caliper); // pinça fixa (não gira)
       const gold = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 1, roughness: 0.28, envMap, envMapIntensity: 1.3 }); gold.userData.reflective = true;
       const hub = new THREE.Mesh(hubGeo, cust.wheels === 1 ? dark : cust.wheels === 2 ? accent : cust.wheels === 3 ? gold : chrome);
       spinG.add(tire); spinG.add(hub); steerG.add(spinG);
@@ -527,7 +587,7 @@
       wheels.push({ steerG, spinG, front: !!front });
     }
     // chamas de nitro (cones aditivos, escondidas sem nitro)
-    const flameMat = new THREE.MeshBasicMaterial({ color: 0x35c8ff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+    const flameMat = new THREE.MeshBasicMaterial({ color: 0x9ac4d8, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false });
     const flames = [];
     for (const ox of [-0.43, 0.43]) {
       const f = new THREE.Mesh(new THREE.ConeGeometry(0.13, 1.15, 10), flameMat);
@@ -536,7 +596,7 @@
     }
     // sombra de contato (reforça o shadow map)
     const blob = new THREE.Mesh(new THREE.PlaneGeometry(2.6, shape.len + 0.9),
-      new THREE.MeshBasicMaterial({ map: radialTex('rgba(0,0,0,.52)', 'rgba(0,0,0,0)'), transparent: true, depthWrite: false }));
+      new THREE.MeshBasicMaterial({ map: radialTex('rgba(0,0,0,.42)', 'rgba(0,0,0,0)'), transparent: true, depthWrite: false })); // oclusão de contato suave
     blob.rotation.x = -Math.PI / 2; blob.position.y = 0.03;
     group.add(blob);
     group.userData = { wheels, flames, paint, glass, ledRed, len: shape.len, clearcoat: paint.userData.clearcoat || 0 };
@@ -618,32 +678,28 @@
   }
 
   // ---------- mundo ----------
-  const THEMES = {
-    cidade: { skyTop: '#2e6fd8', skyMid: '#8fc7ee', horizon: '#e8f2f8', fog: 0xdcecf6, fogNear: 140, fogFar: 720,
-      sun: 0xfff2d8, sunI: 1.55, hemiSky: 0xbfe0ff, hemiGround: 0x8a7a66, hemiI: 0.75, exposure: 1.12,
-      sunDir: [0.55, 0.85, -0.35], wet: 0.45, buildingH: [15, 46], setback: 4.5 },
-    costa: { skyTop: '#1d8fe0', skyMid: '#7fd0f7', horizon: '#eafaff', fog: 0xd8f2fc, fogNear: 160, fogFar: 800,
-      sun: 0xfff6e0, sunI: 1.65, hemiSky: 0xcfeaff, hemiGround: 0x9a8a5e, hemiI: 0.85, exposure: 1.15,
-      sunDir: [0.65, 1.0, -0.25], wet: 0.08, buildingH: [8, 24], setback: 9 },
-    neon: { skyTop: '#04051c', skyMid: '#141b4d', horizon: '#5a2470', fog: 0x1a1440, fogNear: 90, fogFar: 560,
-      sun: 0xbfd0ff, sunI: 0.55, hemiSky: 0x3a4488, hemiGround: 0x1a1030, hemiI: 0.62, exposure: 1.22,
-      sunDir: [-0.5, 0.8, -0.3], wet: 1, buildingH: [18, 56], setback: 4.5 },
-    // Mossoró/RN: céu forte do sertão, comércios baixos, avenidas largas
-    mossoro: { skyTop: '#1e7fd6', skyMid: '#7cc4ee', horizon: '#f2e4c4', fog: 0xe8dcbc, fogNear: 170, fogFar: 820,
-      sun: 0xfff0d0, sunI: 1.8, hemiSky: 0xcfe8ff, hemiGround: 0xa88a5e, hemiI: 0.9, exposure: 1.18,
-      sunDir: [0.7, 1.05, -0.2], wet: 0.03, buildingH: [6, 20], setback: 6.5 },
-    // Barcelona — Eixample: quarteirões clássicos, Mediterrâneo, montanha ao fundo
-    barcelona: { skyTop: '#2a7cd2', skyMid: '#93cdf0', horizon: '#eef4ee', fog: 0xdcecf2, fogNear: 150, fogFar: 760,
-      sun: 0xfff4dc, sunI: 1.6, hemiSky: 0xc4e2ff, hemiGround: 0x8a7c64, hemiI: 0.8, exposure: 1.14,
-      sunDir: [0.6, 0.9, -0.3], wet: 0.10, buildingH: [16, 34], setback: 4.0 },
-    // Mônaco — Riviera: prédios altos colados, porto com iates, rua de circuito
-    monaco: { skyTop: '#2e86d8', skyMid: '#9fd2f2', horizon: '#eaf4f8', fog: 0xd8ecf4, fogNear: 120, fogFar: 640,
-      sun: 0xfff6e2, sunI: 1.65, hemiSky: 0xcfeaff, hemiGround: 0x7a7466, hemiI: 0.82, exposure: 1.15,
-      sunDir: [0.55, 0.95, -0.28], wet: 0.14, buildingH: [24, 62], setback: 1.6 },
-    // Canberra — capital da Austrália: avenidas arborizadas, lago, colinas, céu amplo
-    canberra: { skyTop: '#2a8fe0', skyMid: '#a5dcf6', horizon: '#f0f8ee', fog: 0xe2f0e4, fogNear: 180, fogFar: 880,
-      sun: 0xfff8e6, sunI: 1.7, hemiSky: 0xd4eeff, hemiGround: 0x6e8a5e, hemiI: 0.88, exposure: 1.16,
-      sunDir: [-0.6, 1.0, -0.25], wet: 0.05, buildingH: [7, 22], setback: 11 },
+  const THEMES = { // v12 céu/luz naturais de foto (azul real, brancos neutros)
+    cidade: { skyTop: '#4a7cae', skyMid: '#9dbfd6', horizon: '#dfe7ea', fog: 0xd8e2e6, fogNear: 150, fogFar: 760,
+      sun: 0xfff6e8, sunI: 1.45, hemiSky: 0xc4d8e6, hemiGround: 0x8a8074, hemiI: 0.68, exposure: 1.00,
+      sunDir: [0.55, 0.85, -0.35], wet: 0.38, buildingH: [15, 46], setback: 4.5 },
+    costa: { skyTop: '#4d8ab4', skyMid: '#a8cadd', horizon: '#e6ecea', fog: 0xdce8ea, fogNear: 170, fogFar: 840,
+      sun: 0xfff8ec, sunI: 1.52, hemiSky: 0xcfe0ea, hemiGround: 0x9a9078, hemiI: 0.76, exposure: 1.01,
+      sunDir: [0.65, 1.0, -0.25], wet: 0.06, buildingH: [8, 24], setback: 9 },
+    neon: { skyTop: '#0c1018', skyMid: '#1c2432', horizon: '#3c4148', fog: 0x232830, fogNear: 95, fogFar: 580,
+      sun: 0xd8e2ee, sunI: 0.42, hemiSky: 0x46536a, hemiGround: 0x22201e, hemiI: 0.52, exposure: 1.08,
+      sunDir: [-0.5, 0.8, -0.3], wet: 0.92, buildingH: [18, 56], setback: 4.5 },
+    mossoro: { skyTop: '#4a86b8', skyMid: '#a4c6da', horizon: '#e8e2d2', fog: 0xe2dbc8, fogNear: 180, fogFar: 860,
+      sun: 0xfff4e0, sunI: 1.62, hemiSky: 0xcfe0ea, hemiGround: 0xa89474, hemiI: 0.80, exposure: 1.02,
+      sunDir: [0.7, 1.05, -0.2], wet: 0.02, buildingH: [6, 20], setback: 6.5 },
+    barcelona: { skyTop: '#4d84b0', skyMid: '#a6c4d6', horizon: '#e4e8e2', fog: 0xdde6e4, fogNear: 160, fogFar: 800,
+      sun: 0xfff6e4, sunI: 1.48, hemiSky: 0xc6d8e4, hemiGround: 0x8a7e6c, hemiI: 0.72, exposure: 1.00,
+      sunDir: [0.6, 0.9, -0.3], wet: 0.08, buildingH: [16, 34], setback: 4.0 },
+    monaco: { skyTop: '#4d88b2', skyMid: '#a8c8da', horizon: '#e4eaea', fog: 0xdce6e8, fogNear: 130, fogFar: 680,
+      sun: 0xfff8ea, sunI: 1.52, hemiSky: 0xcfe0ea, hemiGround: 0x7e786c, hemiI: 0.74, exposure: 1.01,
+      sunDir: [0.55, 0.95, -0.28], wet: 0.12, buildingH: [24, 62], setback: 1.6 },
+    canberra: { skyTop: '#4d8cb6', skyMid: '#aecddd', horizon: '#e8ede4', fog: 0xe0e8e0, fogNear: 190, fogFar: 920,
+      sun: 0xfff9ec, sunI: 1.56, hemiSky: 0xd2e2ec, hemiGround: 0x74866a, hemiI: 0.78, exposure: 1.02,
+      sunDir: [-0.6, 1.0, -0.25], wet: 0.04, buildingH: [7, 22], setback: 11 },
   };
   const SEA_MAPS = ['costa', 'barcelona', 'monaco', 'canberra']; // mar/lago à direita
   function trackFrame(state, s, laneUnits) {
@@ -711,14 +767,14 @@
         top: { value: new THREE.Color(theme.skyTop) }, mid: { value: new THREE.Color(theme.skyMid) },
         hor: { value: new THREE.Color(theme.horizon) },
         sunDir: { value: new THREE.Vector3(...theme.sunDir).normalize() },
-        sunCol: { value: new THREE.Color(map === 'neon' ? '#dfe8ff' : '#fff3d0') },
+        sunCol: { value: new THREE.Color(map === 'neon' ? '#d8e2ee' : '#fff6e2') },
       },
       vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
       fragmentShader: `varying vec3 vDir; uniform vec3 top; uniform vec3 mid; uniform vec3 hor; uniform vec3 sunDir; uniform vec3 sunCol;
         void main(){ float y = clamp(vDir.y, -0.08, 1.0);
           vec3 c = y < 0.18 ? mix(hor, mid, smoothstep(0.0, 0.18, y)) : mix(mid, top, smoothstep(0.18, 0.75, y));
           float d = max(dot(normalize(vDir), sunDir), 0.0);
-          c += sunCol * (pow(d, 600.0) * 2.6 + pow(d, 60.0) * 0.55 + pow(d, 8.0) * 0.16); // sol estourando no céu (v9)
+          c += sunCol * (pow(d, 900.0) * 1.9 + pow(d, 90.0) * 0.34 + pow(d, 10.0) * 0.10); // v12 halo físico do sol, sem estourar
           gl_FragColor = vec4(c, 1.0); }`,
     });
     const sky = new THREE.Mesh(new THREE.SphereGeometry(900, 24, 14), skyMat);
@@ -736,30 +792,30 @@
     sunLight.shadow.camera.left = -70; sunLight.shadow.camera.right = 70;
     sunLight.shadow.camera.top = 70; sunLight.shadow.camera.bottom = -70;
     sunLight.shadow.camera.near = 10; sunLight.shadow.camera.far = 320;
-    sunLight.shadow.bias = -0.0006;
+    sunLight.shadow.bias = -0.0004; sunLight.shadow.normalBias = 0.6; sunLight.shadow.radius = 4; // v12 sombra suave e longa
     scene.add(sunLight); scene.add(sunLight.target);
     neonFill1 = neonFill2 = null;
     if (map === 'neon') { // preenchimento rosa/ciano da cidade
-      neonFill1 = new THREE.PointLight(0xff2e88, 0.7, 90); scene.add(neonFill1);
-      neonFill2 = new THREE.PointLight(0x00e5ff, 0.7, 90); scene.add(neonFill2);
+      neonFill1 = new THREE.PointLight(0xd8b088, 0.45, 90); scene.add(neonFill1);
+      neonFill2 = new THREE.PointLight(0x9ab8cc, 0.45, 90); scene.add(neonFill2);
     }
     renderer.toneMappingExposure = theme.exposure;
 
     // pista larga + calçadas + zebras + chão
-    const roadMat = new THREE.MeshStandardMaterial({ // brilho especular do sol no asfalto (v9)
-      map: asphaltTex(map), roughness: lerp(0.62, 0.20, theme.wet), metalness: 0.28,
-      envMap, envMapIntensity: lerp(0.85, 1.9, theme.wet) * preset().env,
+    const roadMat = new THREE.MeshStandardMaterial({ // v12 asfalto seco fosco; molhado com brilho sutil
+      map: asphaltTex(map), roughness: lerp(0.86, 0.30, theme.wet), metalness: 0.0,
+      envMap, envMapIntensity: lerp(0.32, 1.05, theme.wet) * preset().env,
     });
     roadMatRef = roadMat;
     scene.add(ribbon(state, -ROAD_HALF, ROAD_HALF, 0, roadMat, 24));
-    const walkMat = new THREE.MeshStandardMaterial({ map: sidewalkTex(map), roughness: 0.75, metalness: 0.08, envMap, envMapIntensity: 0.55 * preset().env });
+    const walkMat = new THREE.MeshStandardMaterial({ map: sidewalkTex(map), roughness: 0.94, metalness: 0.0, envMap, envMapIntensity: 0.28 * preset().env });
     walkMat.map.repeat.set(1, 1);
     scene.add(ribbon(state, -ROAD_HALF - 3.4, -ROAD_HALF, 0.14, walkMat, 8));
     scene.add(ribbon(state, ROAD_HALF, ROAD_HALF + 3.4, 0.14, walkMat, 8));
     const curbMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 });
     const curbCol = i => {
-      if (map === 'neon') return i % 2 ? [1, 0.18, 0.53] : [0, 0.9, 1];
-      return i % 2 ? [0.85, 0.12, 0.12] : [0.95, 0.95, 0.95];
+      if (map === 'neon') return i % 2 ? [0.62, 0.16, 0.16] : [0.88, 0.88, 0.86];
+      return i % 2 ? [0.66, 0.18, 0.16] : [0.90, 0.90, 0.88]; // zebra gasta, cores de rua real
     };
     scene.add(ribbon(state, -ROAD_HALF - 0.55, -ROAD_HALF, 0.05, curbMat, 6, curbCol));
     scene.add(ribbon(state, ROAD_HALF, ROAD_HALF + 0.55, 0.05, curbMat, 6, curbCol));
@@ -767,9 +823,18 @@
     const groundMat = new THREE.MeshStandardMaterial({ map: gTex, roughness: 1 });
     scene.add(ribbon(state, -190, -ROAD_HALF - 3.4, -0.06, groundMat, 26));
     if (SEA_MAPS.includes(map)) {
-      const sandMat = new THREE.MeshStandardMaterial({ color: map === 'costa' ? 0xf2ddae : map === 'canberra' ? 0x7fae56 : 0x9aa0a8, roughness: 1 });
+      const sandMat = new THREE.MeshStandardMaterial({ color: map === 'costa' ? 0xdcc9a4 : map === 'canberra' ? 0x7d9a5c : 0x9aa0a4, roughness: 1 });
       scene.add(ribbon(state, ROAD_HALF + 3.4, ROAD_HALF + 26, -0.04, sandMat, 26));
-      const seaMat = new THREE.MeshStandardMaterial({ color: map === 'canberra' ? 0x2a7ab8 : 0x0d7fc4, roughness: 0.06, metalness: 0.45, envMap, envMapIntensity: 2.1 });
+      const seaTex = makeTex(256, 256, (g, w, h) => { // ondulação natural da água
+        g.fillStyle = map === 'canberra' ? '#3d6d8c' : '#2e6d94'; g.fillRect(0, 0, w, h);
+        for (let i = 0; i < 240; i++) {
+          g.strokeStyle = `rgba(220,236,244,${0.05 + Math.random() * 0.16})`; g.lineWidth = 1 + Math.random() * 1.6;
+          const x = Math.random() * w, y = Math.random() * h, len = 14 + Math.random() * 46;
+          g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + len / 2, y - 2.5, x + len, y); g.stroke();
+        }
+        noiseOver(g, w, h, 900, 0.05, true);
+      }, { repeat: true });
+      const seaMat = new THREE.MeshStandardMaterial({ map: seaTex, roughness: 0.10, metalness: 0.0, envMap, envMapIntensity: 1.15 });
       seaMatRef = seaMat;
       const sea = ribbon(state, ROAD_HALF + 26, ROAD_HALF + 320, -0.55, seaMat, 60);
       sea.receiveShadow = false;
@@ -809,8 +874,8 @@
         for (let j = 0; j < puffs; j++) {
           const sp = new THREE.Sprite(new THREE.SpriteMaterial({
             map: cTex, transparent: true, depthWrite: false, fog: false,
-            opacity: map === 'neon' ? 0.14 : (0.34 + hash(i * 7 + j) * 0.34) * (layer === 0 ? 1 : 0.72),
-            color: map === 'neon' ? 0x5a5f9e : layer === 0 ? 0xffffff : 0xdfe9f4,
+            opacity: map === 'neon' ? 0.10 : (0.26 + hash(i * 7 + j) * 0.26) * (layer === 0 ? 1 : 0.7),
+            color: map === 'neon' ? 0x565e6a : layer === 0 ? 0xf4f6f7 : 0xdde4e8,
           }));
           sp.position.set(cx + (hash(i * 31 + j * 7) - 0.5) * 90, cy + (hash(i * 19 + j) - 0.5) * 26, cz + (hash(i * 23 + j * 3) - 0.5) * 90);
           const sc = (120 + hash(i * 3 + j) * 170) * (layer === 0 ? 1 : 1.35);
@@ -822,7 +887,7 @@
       scene.add(group);
     }
     mountainGroup = new THREE.Group();
-    const mMat = new THREE.MeshBasicMaterial({ color: ({ costa: 0x5d9e6e, canberra: 0x5d9e6e, mossoro: 0xb09a72, barcelona: 0x7d94a8, monaco: 0x6e8aa0, neon: 0x1c1c48 })[map] || 0x7d94b8, fog: true });
+    const mMat = new THREE.MeshBasicMaterial({ color: ({ costa: 0x6d8a72, canberra: 0x6d8a72, mossoro: 0xa89478, barcelona: 0x8296a4, monaco: 0x7a8e9c, neon: 0x22262e })[map] || 0x8296a8, fog: true }); // perspectiva aérea: névoa clareia com a distância
     for (let i = 0; i < 16; i++) {
       const ang = i / 16 * Math.PI * 2 + hash(i * 7) * 0.3;
       const mH = 90 + hash(i * 5) * 110, mR = 150 + hash(i * 11) * 130;
@@ -831,7 +896,7 @@
       mountainGroup.add(cone);
       if (map !== 'neon' && map !== 'mossoro') { // pico nevado brilhando no sol (v9)
         const cap = new THREE.Mesh(new THREE.ConeGeometry(mR * 0.34, mH * 0.34, 7),
-          new THREE.MeshBasicMaterial({ color: 0xf4f9ff, fog: true }));
+          new THREE.MeshBasicMaterial({ color: 0xe8ecee, fog: true }));
         cap.position.set(cone.position.x, 18 + mH * 0.33, cone.position.z);
         mountainGroup.add(cap);
       }
@@ -852,11 +917,11 @@
     } else stars = null;
     sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({
       map: glowTex, transparent: true, depthWrite: false, fog: false,
-      blending: THREE.AdditiveBlending, opacity: map === 'neon' ? 0.5 : 0.98,
-      color: map === 'neon' ? 0xcdd8ff : 0xfff0c0,
+      blending: THREE.AdditiveBlending, opacity: map === 'neon' ? 0.38 : 0.62,
+      color: map === 'neon' ? 0xd8e2ee : 0xfff4dc,
     }));
     sunSprite.userData.baseOpacity = sunSprite.material.opacity;
-    sunSprite.scale.set(460, 460, 1);
+    sunSprite.scale.set(280, 280, 1);
     scene.add(sunSprite);
 
     buildParticles();
@@ -896,8 +961,8 @@
     perVariant.forEach((list, variant) => {
       if (!list.length) return;
       const facade = new THREE.MeshStandardMaterial({
-        map: buildingTex(map, variant), roughness: 0.68, metalness: 0.12, envMap, envMapIntensity: 0.65 * preset().env,
-        emissive: map === 'neon' ? 0xffffff : 0x000000, emissiveIntensity: map === 'neon' ? 0.38 : 0,
+        map: buildingTex(map, variant), roughness: 0.92, metalness: 0.0, envMap, envMapIntensity: 0.30 * preset().env,
+        emissive: map === 'neon' ? 0xffffff : 0x000000, emissiveIntensity: map === 'neon' ? 0.30 : 0,
         emissiveMap: map === 'neon' ? buildingTex(map, variant) : null,
       });
       const mesh = new THREE.InstancedMesh(box(1, 1, 1), facade, list.length);
@@ -919,12 +984,12 @@
     });
     // letreiros neon / placas (sempre na calçada, fora da pista)
     const SIGNS = ({
-      neon: [['HOTEL', '#ff2e88'], ['BAR', '#00e5ff'], ['PIZZA', '#ffd54a'], ['TEATRO', '#e040fb'], ['CAFÉ', '#76ff03'], ['MUSEU', '#40c4ff']],
-      mossoro: [['PADARIA', '#ff7a00'], ['MERCADO', '#00a676'], ['FARMÁCIA', '#00b8d9'], ['OFICINA', '#7c4dff'], ['LANCHONETE', '#ff2e88'], ['HOTEL', '#2979ff']],
+      neon: [['HOTEL', '#a34a68'], ['BAR', '#4a7d8a'], ['PIZZA', '#b3742e'], ['TEATRO', '#7d5a8a'], ['CAFÉ', '#5d7d4a'], ['MUSEU', '#4a6d8a']],
+      mossoro: [['PADARIA', '#b3742e'], ['MERCADO', '#4a7d5e'], ['FARMÁCIA', '#4a7d8a'], ['OFICINA', '#6d5a8a'], ['LANCHONETE', '#a34a68'], ['HOTEL', '#4a6d9e']],
       barcelona: [['CAFÉ', '#b3541e'], ['MERCAT', '#00a676'], ['HOTEL', '#2979ff'], ['TEATRE', '#7c4dff'], ['PIZZA', '#ff7a00'], ['MUSEU', '#00b8d9']],
       monaco: [['CASINO', '#c9a227'], ['HOTEL', '#2979ff'], ['MARINA', '#00b8d9'], ['CAFÉ', '#b3541e'], ['BOUTIQUE', '#ff2e88'], ['PORT', '#00a676']],
       canberra: [['CAFÉ', '#00a676'], ['MUSEUM', '#2979ff'], ['HOTEL', '#ff7a00'], ['LAKE VIEW', '#00b8d9'], ['MARKET', '#7c4dff'], ['GALLERY', '#ff2e88']],
-    })[map] || [['HOTEL', '#ff2e88'], ['CAFÉ', '#00b8d9'], ['PIZZA', '#ff7a00'], ['MERCADO', '#00a676'], ['CINEMA', '#7c4dff'], ['FAROL', '#2979ff']];
+    })[map] || [['HOTEL', '#a34a68'], ['CAFÉ', '#4a7d8a'], ['PIZZA', '#b3742e'], ['MERCADO', '#4a7d5e'], ['CINEMA', '#6d5a8a'], ['FAROL', '#4a6d9e']];
     const signMats = SIGNS.map(([t, c]) => new THREE.MeshBasicMaterial({ map: signTex(t, c), transparent: false }));
     signSpots.slice(0, 90).forEach((spot, i) => {
       const f = trackFrame(state, clamp(spot.s, 0, state.raceLength), spot.side * spot.off / LANE_M);
@@ -951,8 +1016,8 @@
       }
     }
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4a30, roughness: 1 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: map === 'neon' ? 0x1d4a34 : map === 'mossoro' ? 0x6e7d32 : map === 'canberra' ? 0x4a7d5e : 0x2e7d32, roughness: 0.95 });
-    const leafMat2 = new THREE.MeshStandardMaterial({ color: map === 'neon' ? 0x27603f : 0x43a047, roughness: 0.95 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: map === 'neon' ? 0x24382c : map === 'mossoro' ? 0x6d7a44 : map === 'canberra' ? 0x4d7054 : 0x3d6b42, roughness: 1 });
+    const leafMat2 = new THREE.MeshStandardMaterial({ color: map === 'neon' ? 0x2e4a38 : 0x4d7d4a, roughness: 1 });
     if (trunkSpots.length) {
       const trunks = new THREE.InstancedMesh(cyl(0.14, 0.22, 2.6, 7), trunkMat, trunkSpots.length);
       const canopies = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.9, 1), leafMat, canopySpots.length);
@@ -1003,7 +1068,7 @@
       { geo: box(2.1, 0.09, 0.09), x: -1.0, y: 6.35 },
       { geo: box(0.62, 0.12, 0.26), x: -2.0, y: 6.28 },
     ]), poleMat, lampSpots.length);
-    const bulbMat = new THREE.MeshStandardMaterial({ color: 0x222222, emissive: map === 'costa' ? 0x554d33 : 0xffd9a0, emissiveIntensity: map === 'costa' ? 0.4 : 3.2 });
+    const bulbMat = new THREE.MeshStandardMaterial({ color: 0x2a2c2e, emissive: map === 'neon' ? 0xf0dcae : 0x8a7d5e, emissiveIntensity: map === 'neon' ? 2.2 : 0.35 }); // poste apagado de dia, aceso à noite
     const bulbs = new THREE.InstancedMesh(box(0.5, 0.07, 0.2), bulbMat, lampSpots.length);
     lampSpots.forEach((t, i) => {
       const f = trackFrame(state, clamp(t.s, 0, state.raceLength), t.side * (ROAD_HALF + 2.35) / LANE_M);
@@ -1023,7 +1088,7 @@
     for (let i = 0; i < 22; i++) {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({
         map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-        opacity: map === 'costa' ? 0.10 : map === 'neon' ? 0.75 : 0.5, color: 0xffd9a0,
+        opacity: map === 'costa' ? 0.05 : map === 'neon' ? 0.55 : 0.22, color: 0xf0dcae,
       }));
       sp.scale.set(7, 7, 1); sp.visible = false;
       scene.add(sp); lampGlows.push(sp);
@@ -1074,7 +1139,7 @@
     // arquibancadas com público + outdoors genéricos (v5.0, sempre fora da pista)
     const crowdTex = makeTex(256, 128, (g, w, h) => {
       g.fillStyle = map === 'neon' ? '#23264a' : '#8fa3b8'; g.fillRect(0, 0, w, h);
-      const cols = ['#ff5a5a','#ffd54a','#4fc3f7','#ffffff','#7c4dff','#00e676','#ff9d5c','#26304a'];
+      const cols = ['#b85a52','#c8b06a','#6d94ac','#e8e6e0','#6d5a8a','#5d8a6d','#c08a5e','#3a4250'];
       for (let r = 0; r < 9; r++) for (let i = 0; i < 46; i++) {
         g.fillStyle = cols[Math.floor(hash(r * 91 + i * 7) * cols.length)];
         const x = 4 + i * (w - 8) / 46, y = 8 + r * (h - 14) / 9;
@@ -1084,7 +1149,7 @@
     });
     const standMat = new THREE.MeshStandardMaterial({ map: crowdTex, roughness: 0.95 });
     const standFrame = new THREE.MeshStandardMaterial({ color: map === 'neon' ? 0x2a2f52 : 0xd7dde6, roughness: 0.7, metalness: 0.25 });
-    const roofMat2 = new THREE.MeshStandardMaterial({ color: map === 'neon' ? 0x3a2a6e : 0x2e6fd8, roughness: 0.55, metalness: 0.2 });
+    const roofMat2 = new THREE.MeshStandardMaterial({ color: map === 'neon' ? 0x333a44 : 0x5d7484, roughness: 0.7, metalness: 0.15 });
     for (let sAt = 130; sAt < state.raceLength; sAt += 880) {
       for (const side of [-1, 1]) {
         if (SEA_MAPS.includes(map) && side > 0) continue;
@@ -1106,7 +1171,7 @@
         scene.add(gStand);
       }
     }
-    const BOARD_TEXTS = [['ASFALTO NEON', '#0d2b52'], ['VELOCIDADE', '#7a1030'], ['CURVA FORTE', '#0b4a3a'], ['NITRO+', '#123a7a'], ['PISTA LARGA', '#4a2a72']];
+    const BOARD_TEXTS = [['ASFALTO NEON', '#2c3844'], ['VELOCIDADE', '#5e2c30'], ['CURVA FORTE', '#2c4a3e'], ['NITRO+', '#2c425e'], ['PISTA LARGA', '#423a52']];
     const boardMats = BOARD_TEXTS.map(([t, c]) => new THREE.MeshBasicMaterial({ map: bannerTex(t) }));
     for (let sAt = 260, bi = 0; sAt < state.raceLength - 120; sAt += 430, bi++) {
       const side = bi % 2 ? 1 : -1;
@@ -1130,9 +1195,9 @@
     // v7.0: entorno bem mais detalhado por mapa — TUDO fora do asfalto
     // (calçada ou além; auditoria decorClearance continua valendo).
     {
-      const hedgeMat = new THREE.MeshStandardMaterial({ color: map === 'neon' ? 0x14402c : 0x2f7d3a, roughness: 1 });
+      const hedgeMat = new THREE.MeshStandardMaterial({ color: map === 'neon' ? 0x24382c : 0x40663e, roughness: 1 });
       const benchMat = new THREE.MeshStandardMaterial({ color: 0x7a5a3a, roughness: 0.9 });
-      const awningCols = [0xd84315, 0x00897b, 0x3949ab, 0xf9a825, 0x8e24aa];
+      const awningCols = [0xa85a42, 0x4d7d72, 0x4d5d7d, 0xb3944d, 0x6d5470]; // toldos desbotados de rua real
       const hedgeSpots = [], benchSpots = [], awningSpots = [];
       for (let sAt = 30; sAt < state.raceLength + 60; sAt += 34) {
         for (const side of [-1, 1]) {
@@ -1185,7 +1250,7 @@
             farSpots.push({ s: sAt, side, seed });
           }
         }
-        const farMat = new THREE.MeshStandardMaterial({ color: map === 'neon' ? 0x141a3d : 0x8fa8c4, roughness: 0.95 });
+        const farMat = new THREE.MeshStandardMaterial({ color: map === 'neon' ? 0x22262e : 0x93a5b2, roughness: 0.95 });
         const far = new THREE.InstancedMesh(box(1, 1, 1), farMat, farSpots.length);
         farSpots.forEach((t, i) => {
           const off = ROAD_HALF + 46 + hash(t.seed + 1) * 42;
@@ -1239,21 +1304,22 @@
     buildCityDetails(state, map);
     // setas de curva (chevrons luminosos fora da pista)
     chevrons = [];
-    const chevTex = makeTex(128, 128, (g, w, h) => {
-      g.clearRect(0, 0, w, h);
-      g.fillStyle = '#39ff6a';
-      g.shadowColor = '#39ff6a'; g.shadowBlur = 14;
+    const chevTex = makeTex(128, 128, (g, w, h) => { // v12 placa de curva real: amarela com seta preta
+      g.fillStyle = '#d8a91e'; g.fillRect(4, 4, w - 8, h - 8);
+      g.strokeStyle = '#1c1c1c'; g.lineWidth = 5; g.strokeRect(4, 4, w - 8, h - 8);
+      g.fillStyle = '#1c1c1c';
       g.beginPath();
-      g.moveTo(w * 0.22, h * 0.12); g.lineTo(w * 0.78, h * 0.5); g.lineTo(w * 0.22, h * 0.88);
-      g.lineTo(w * 0.22, h * 0.66); g.lineTo(w * 0.5, h * 0.5); g.lineTo(w * 0.22, h * 0.34);
+      g.moveTo(w * 0.28, h * 0.16); g.lineTo(w * 0.74, h * 0.5); g.lineTo(w * 0.28, h * 0.84);
+      g.lineTo(w * 0.28, h * 0.64); g.lineTo(w * 0.50, h * 0.5); g.lineTo(w * 0.28, h * 0.36);
       g.closePath(); g.fill();
+      noiseOver(g, w, h, 160, 0.10, false);
     });
     for (let i = 0; i < 6; i++) {
       const g = new THREE.Group();
       const post = new THREE.Mesh(cyl(0.06, 0.06, 1.7, 6), poleMat);
       post.position.y = 0.85; g.add(post);
       const board = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.9),
-        new THREE.MeshBasicMaterial({ map: chevTex, transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+        new THREE.MeshBasicMaterial({ map: chevTex, side: THREE.DoubleSide }));
       board.position.y = 2.5; g.add(board);
       g.visible = false;
       scene.add(g); chevrons.push(g);
@@ -1411,7 +1477,7 @@
         const tower = new THREE.Mesh(box(0.85, 8.6, 0.85), dark);
         tower.position.set(sd * (ROAD_HALF + 1.7), 4.3, 0); tower.castShadow = true; g.add(tower);
         const cap = new THREE.Mesh(box(1.0, 0.5, 1.0),
-          new THREE.MeshStandardMaterial({ color: 0x111111, emissive: towerColor, emissiveIntensity: 1.8 }));
+          new THREE.MeshStandardMaterial({ color: 0x111111, emissive: towerColor, emissiveIntensity: 0.5 }));
         cap.position.set(sd * (ROAD_HALF + 1.7), 8.85, 0); g.add(cap);
         // bandeira quadriculada
         const flag = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 1.3),
@@ -1433,8 +1499,8 @@
       scene.add(g);
       return g;
     };
-    startGantry = make(6, '🏁 LARGADA 🏁', 0x00e5ff);
-    finishGantry = make(state.raceLength, '🏁 CHEGADA 🏁', 0xff2e88);
+    startGantry = make(6, 'LARGADA', 0x8a94a0);
+    finishGantry = make(state.raceLength, 'CHEGADA', 0x8a94a0);
   }
 
   function buildPools(state, map) {
@@ -1466,17 +1532,17 @@
     for (let i = 0; i < 9; i++) {
       const g = new THREE.Group();
       const bottle = new THREE.Mesh(cyl(0.30, 0.34, 1.05, 14),
-        new THREE.MeshStandardMaterial({ color: 0x0a3a4a, emissive: 0x00c8ff, emissiveIntensity: 1.7, roughness: 0.25, metalness: 0.3 }));
+        new THREE.MeshStandardMaterial({ color: 0x2c4a5a, emissive: 0x2c6d8a, emissiveIntensity: 0.55, roughness: 0.35, metalness: 0.4 }));
       bottle.castShadow = true; g.add(bottle);
       const cap = new THREE.Mesh(cyl(0.16, 0.16, 0.28, 10),
-        new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0x00e5ff, emissiveIntensity: 2.4 }));
+        new THREE.MeshStandardMaterial({ color: 0x22262c, emissive: 0x4a8aaa, emissiveIntensity: 0.8 }));
       cap.position.y = 0.66; g.add(cap);
       const glow = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.75, color: 0x35d5ff,
+        map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.32, color: 0x9ac4d8,
       }));
       glow.scale.set(3.4, 3.4, 1); g.add(glow);
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.75, 0.98, 26),
-        new THREE.MeshBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false }));
+        new THREE.MeshBasicMaterial({ color: 0xd8dde0, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false }));
       ring.rotation.x = -Math.PI / 2; ring.position.y = -0.72; g.add(ring);
       g.visible = false;
       scene.add(g); pickupPool.push(g);
@@ -1500,8 +1566,8 @@
     return pts;
   }
   function buildParticles() {
-    sparkPts = makePoints(700, 0.30, THREE.AdditiveBlending, 0.95);
-    smokePts = makePoints(420, 1.15, THREE.NormalBlending, 0.34);
+    sparkPts = makePoints(700, 0.20, THREE.AdditiveBlending, 0.85);
+    smokePts = makePoints(420, 0.95, THREE.NormalBlending, 0.26);
     // chuva dinâmica (v10.0): gotas caindo ao redor do jogador
     rainPts = makePoints(650, 0.16, THREE.NormalBlending, 0.55);
     rainPts.visible = false;
@@ -1580,8 +1646,8 @@
   }
   function labelSprite(name) {
     const tex = makeTex(384, 84, (g, w, h) => {
-      g.font = '900 italic 44px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.lineWidth = 9; g.strokeStyle = 'rgba(5,8,20,.85)';
+      g.font = '600 40px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.lineWidth = 7; g.strokeStyle = 'rgba(10,12,16,.80)';
       g.strokeText(name, w / 2, h / 2);
       g.fillStyle = '#fff'; g.fillText(name, w / 2, h / 2);
     });
@@ -1622,10 +1688,10 @@
     if (sunLight) sunLight.intensity = theme.sunI * wNow.daylight * (1 - wNow.cloudCover * 0.28) * (1 - wNow.rain * 0.25);
     if (hemiLight) hemiLight.intensity = theme.hemiI * (0.82 + wNow.daylight * 0.28) * (1 - wNow.rain * 0.12);
     if (roadMatRef) { // asfalto molhado reflete mais conforme umidade/chuva
-      roadMatRef.roughness = lerp(0.66, 0.13, wNow.wet);
-      roadMatRef.envMapIntensity = lerp(0.8, 2.25, wNow.wet) * preset().env;
+      roadMatRef.roughness = lerp(0.86, 0.26, wNow.wet);
+      roadMatRef.envMapIntensity = lerp(0.32, 1.15, wNow.wet) * preset().env;
     }
-    if (seaMatRef) seaMatRef.roughness = lerp(0.14, 0.04, wNow.wet);
+    if (seaMatRef) { seaMatRef.roughness = lerp(0.16, 0.07, wNow.wet); if (seaMatRef.map) { seaMatRef.map.offset.x = (now / 24000) % 1; seaMatRef.map.offset.y = (now / 36000) % 1; } } // ondulação andando
 
     // jogador
     const myVariant = Math.max(0, state.cars.findIndex(c => c.id === state.saveCar));
@@ -1635,11 +1701,11 @@
       playerCar = buildCar(myVariant, state.saveColor, state.custom);
       // neon sob o carro + farol (noite/entardecer)
       const ug = new THREE.Mesh(new THREE.PlaneGeometry(3.1, 5.6),
-        new THREE.MeshBasicMaterial({ map: radialTex('rgba(0,229,255,.85)', 'rgba(255,46,136,0)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: state.map === 'costa' ? 0.35 : 0.8 }));
+        new THREE.MeshBasicMaterial({ map: radialTex('rgba(190,205,215,.55)', 'rgba(190,205,215,0)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: state.map === 'neon' ? 0.16 : 0 })); // v12 sem neon sob o carro (só um respiro de luz à noite)
       ug.rotation.x = -Math.PI / 2; ug.position.y = 0.05;
       playerCar.add(ug);
       if (state.map !== 'costa') {
-        const beam = new THREE.SpotLight(0xfff0cc, state.map === 'neon' ? 2.4 : 1.3, 85, 0.46, 0.55, 1.2);
+        const beam = new THREE.SpotLight(0xf4ecd8, state.map === 'neon' ? 2.0 : 0.55, 85, 0.46, 0.55, 1.2);
         beam.position.set(0, 0.8, -2.1);
         beam.target.position.set(0, 0, -38);
         playerCar.add(beam); playerCar.add(beam.target);
@@ -1649,13 +1715,13 @@
     }
     const jumpLift = state.jumpLift !== undefined ? state.jumpLift : (state.jumpT > 0 ? Math.sin((0.85 - state.jumpT) / 0.85 * Math.PI) * 2.6 : 0);
     const pf = placeCar(playerCar, state, me.progress, me.lane, me.yaw || 0, me.steerVel || 0, me.speed, dt, jumpLift, me.pitch || 0, me.roll || 0);
-    playerCar.userData.ledRed.emissiveIntensity = state.braking && me.speed > 20 ? 5.5 : 2.4;
+    playerCar.userData.ledRed.emissiveIntensity = state.braking && me.speed > 20 ? 3.6 : 1.7;
     for (const fl of playerCar.userData.flames) {
       fl.visible = !!state.usingNitro;
       if (fl.visible) {
         const m = (state.arcade && state.arcade.mult) || 1;
-        fl.scale.set(1.5 + m * 0.28, 1.5 + Math.random() * 0.9 + m * 0.35, 1.5 + m * 0.28); // v11 chamas grandes
-        if (fl.material) fl.material.color.setHex(m >= 3 ? 0x35c8ff : 0xff7a1a); // laranja -> azul no multiplicador alto
+        fl.scale.set(0.95 + m * 0.14, 0.95 + Math.random() * 0.45 + m * 0.20, 0.95 + m * 0.14); // v12 chama contida, de escapamento real
+        if (fl.material) fl.material.color.setHex(m >= 3 ? 0x7db8d8 : 0xd88a4a); // azul pálido no multiplicador alto
       }
     }
 
@@ -1780,8 +1846,7 @@
       g.rotation.y = -f.h;
       g.children[1].scale.x = dir > 0 ? 1 : -1;
       g.visible = sAt < state.raceLength;
-      const pulse = 0.85 + 0.3 * Math.sin(now / 160 - i * 1.2);
-      g.scale.set(pulse, pulse, pulse);
+      g.scale.set(1, 1, 1); // placa fixa, sem pulsar
     });
     // bandeiras do pórtico ondulando
     for (const gantry of [startGantry, finishGantry]) {
@@ -1854,7 +1919,7 @@
     playerCar.visible = camMode !== 'cockpit'; // cockpit: painel é overlay 2D do game.js
     const backDist = CAMERA_BACK - speedK * 0.8 + (state.usingNitro ? 0.7 : 0); // v9: mais perto
     let tx = pf.x - pf.fwdX * backDist + pf.rightX * clamp(-(me.steerVel || 0) * 0.55, -1.6, 1.6);
-    let ty = pf.y + 2.28 + speedK * 0.22; // v11: mais baixa
+    let ty = pf.y + 2.62 + speedK * 0.14; // v12: altura de câmera real, estável
     let tz = pf.z - pf.fwdZ * backDist + pf.rightZ * clamp(-(me.steerVel || 0) * 0.55, -1.6, 1.6);
     let lookX = pf.x + pf.fwdX * 15, lookY = elevAt(me.progress + 15) + 1.25, lookZ = pf.z + pf.fwdZ * 15; // olhar acompanha a ladeira
     if (!state.countdown && camMode === 'cockpit') {
@@ -1884,15 +1949,15 @@
     camPos.x = lerp(camPos.x, tx, smooth);
     camPos.y = lerp(camPos.y, ty, smooth);
     camPos.z = lerp(camPos.z, tz, smooth);
-    const shakeAmp = (state.shake || 0) * 0.22 + (me.speed > 250 ? (me.speed - 250) / 900 : 0);
+    const shakeAmp = (state.shake || 0) * 0.16 + (me.speed > 290 ? (me.speed - 290) / 2200 : 0); // vibração mínima, como vídeo real
     camera.position.set(
       camPos.x + (Math.random() - 0.5) * shakeAmp,
       camPos.y + (Math.random() - 0.5) * shakeAmp * 0.7,
       camPos.z + (Math.random() - 0.5) * shakeAmp);
     camera.lookAt(lookX, lookY, lookZ);
-    const targetFov = 66 + speedK * 13 + (state.usingNitro ? 11 : 0) + ((state.arcade && state.arcade.mult) || 1) * (state.usingNitro ? 1.6 : 0); // v11 FOV abre forte no boost
+    const targetFov = 62 + speedK * 7 + (state.usingNitro ? 5 : 0); // v12 FOV de lente real, abre pouco
     if (Math.abs(camera.fov - targetFov) > 0.05) {
-      camera.fov = lerp(camera.fov, targetFov, 0.08);
+      camera.fov = lerp(camera.fov, targetFov, 0.05);
       camera.updateProjectionMatrix();
     }
     // v10.0: reflexo dinâmico na corrida só no Ultra (como o PS5 Pro);
@@ -1923,7 +1988,7 @@
   let showScene = null, showCar = null, showKey = '', showPlatform = null, showT0 = 0;
   function buildShowroom() {
     showScene = new THREE.Scene();
-    showScene.fog = new THREE.Fog(0x070b12, 26, 70);
+    showScene.fog = new THREE.Fog(0x11151c, 26, 70);
     const env = makeEnvMap('cidade');
     // fundo em cúpula escura com faixa de luz no horizonte
     const bg = new THREE.Mesh(new THREE.SphereGeometry(60, 24, 14), new THREE.ShaderMaterial({
@@ -1931,38 +1996,38 @@
       vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
       fragmentShader: `varying vec3 vDir;
         void main(){ float y = clamp(vDir.y, -0.2, 1.0);
-          vec3 c = mix(vec3(0.10,0.16,0.24), vec3(0.015,0.025,0.05), smoothstep(-0.05, 0.75, y));
-          c += vec3(0.10,0.22,0.34) * pow(max(1.0 - abs(vDir.y - 0.02) * 5.0, 0.0), 3.0);
+          vec3 c = mix(vec3(0.13,0.16,0.20), vec3(0.03,0.04,0.06), smoothstep(-0.05, 0.75, y));
+          c += vec3(0.10,0.13,0.16) * pow(max(1.0 - abs(vDir.y - 0.02) * 5.0, 0.0), 3.0); // estúdio neutro v12
           gl_FragColor = vec4(c, 1.0); }`,
     }));
     showScene.add(bg);
-    showScene.add(new THREE.HemisphereLight(0xcfe4ff, 0x1a2030, 0.85));
-    const key = new THREE.DirectionalLight(0xfff2dd, 1.7);
+    showScene.add(new THREE.HemisphereLight(0xdfe6ec, 0x23262c, 0.78));
+    const key = new THREE.DirectionalLight(0xfff8ee, 1.55);
     key.position.set(7, 11, 5); key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
     key.shadow.camera.left = -9; key.shadow.camera.right = 9;
     key.shadow.camera.top = 9; key.shadow.camera.bottom = -9;
     showScene.add(key);
-    const rim = new THREE.PointLight(0x00c8ff, 1.15, 42); rim.position.set(-10, 4.5, -8); showScene.add(rim);
-    const rim2 = new THREE.PointLight(0xff2e88, 0.8, 42); rim2.position.set(11, 3.2, -9); showScene.add(rim2);
+    const rim = new THREE.PointLight(0xc4d4e2, 0.85, 42); rim.position.set(-10, 4.5, -8); showScene.add(rim);
+    const rim2 = new THREE.PointLight(0xe2d4c4, 0.55, 42); rim2.position.set(11, 3.2, -9); showScene.add(rim2);
     // chão refletivo (material brilhante + reflexo espelhado falso do carro)
     const floor = new THREE.Mesh(new THREE.CircleGeometry(34, 48),
-      new THREE.MeshStandardMaterial({ color: 0x0d1420, roughness: 0.16, metalness: 0.72, envMap: env, envMapIntensity: 1.25 }));
+      new THREE.MeshStandardMaterial({ color: 0x1a1e24, roughness: 0.32, metalness: 0.35, envMap: env, envMapIntensity: 0.85 })); // piso de estúdio
     floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
     showScene.add(floor);
     // anel de luz da plataforma giratória
     const ring = new THREE.Mesh(new THREE.RingGeometry(4.55, 4.78, 64),
-      new THREE.MeshBasicMaterial({ color: 0x35d0ff, transparent: true, opacity: 0.85, side: THREE.DoubleSide }));
+      new THREE.MeshBasicMaterial({ color: 0xd8dde0, transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
     ring.rotation.x = -Math.PI / 2; ring.position.y = 0.03;
     showScene.add(ring);
     const disc = new THREE.Mesh(new THREE.CylinderGeometry(4.55, 4.75, 0.16, 64),
-      new THREE.MeshStandardMaterial({ color: 0x151e2c, roughness: 0.28, metalness: 0.55, envMap: env, envMapIntensity: 0.9 }));
+      new THREE.MeshStandardMaterial({ color: 0x22262e, roughness: 0.42, metalness: 0.35, envMap: env, envMapIntensity: 0.65 }));
     disc.position.y = 0.08; disc.receiveShadow = true;
     showScene.add(disc);
     // faixas de luz verticais ao fundo (estúdio)
     for (let i = 0; i < 7; i++) {
       const strip = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 15),
-        new THREE.MeshBasicMaterial({ color: i % 2 ? 0x1d5f86 : 0x2a7fae, transparent: true, opacity: 0.55, fog: false }));
+        new THREE.MeshBasicMaterial({ color: i % 2 ? 0x3d4a56 : 0x4d5d6a, transparent: true, opacity: 0.42, fog: false }));
       const ang = -0.95 + i * 0.32;
       strip.position.set(Math.sin(ang) * 30, 6.5, -Math.cos(ang) * 30);
       strip.lookAt(0, 6.5, 0);
@@ -1994,7 +2059,7 @@
       showCar.add(refl);
       if (state.podium) {
         const stepMat = new THREE.MeshStandardMaterial({ color: 0x1b2637, roughness: 0.35, metalness: 0.5, envMap: showScene.userData.env, envMapIntensity: 0.8 });
-        const gold = new THREE.MeshStandardMaterial({ color: 0x2a2110, emissive: 0xffc400, emissiveIntensity: 0.55, roughness: 0.4 });
+        const gold = new THREE.MeshStandardMaterial({ color: 0x8a7434, emissive: 0x6d5a24, emissiveIntensity: 0.22, roughness: 0.35, metalness: 0.8 });
         const podium = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 3.35, 0.85, 48), stepMat);
         podium.position.y = -0.42; podium.receiveShadow = true;
         showCar.add(podium);
@@ -2022,7 +2087,7 @@
     camera.position.set(Math.sin(camAng) * camDist, state.podium ? 3.1 : 2.55 + Math.sin(t * 0.17) * 0.35, Math.cos(camAng) * camDist);
     camera.lookAt(0, 0.78, 0);
     if (Math.abs(camera.fov - 42) > 0.05) { camera.fov = 42; camera.updateProjectionMatrix(); }
-    exposureCur = lerp(exposureCur, 1.14, 0.08); renderer.toneMappingExposure = exposureCur;
+    exposureCur = lerp(exposureCur, 1.0, 0.08); renderer.toneMappingExposure = exposureCur;
     renderer.render(showScene, camera);
     return true;
   }
@@ -2047,7 +2112,7 @@
     if (!renderer || !renderer.getContext()) { supported = false; return false; }
     renderer.outputEncoding = THREE.sRGBEncoding;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.18; // v11 grade quente/saturada
+    renderer.toneMappingExposure = 1.0; // v12 grade natural de câmera (ACES, sem estourar)
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     camera = new THREE.PerspectiveCamera(63, 16 / 9, 0.3, 1600);
@@ -2080,7 +2145,7 @@
   // Estado v10.0 pra testes/diagnóstico (reflexo, clima, exposição)
   function getFxState() {
     return {
-      preset: presetName, cubeRes, cubeUpdates, cubeInRace,
+      preset: presetName, grade: GRADE.name, saturation: GRADE.saturation, warmth: GRADE.warmth, cubeRes, cubeUpdates, cubeInRace,
       clearcoat: preset().clearcoat,
       playerClearcoat: playerCar ? (playerCar.userData.clearcoat || 0) : null,
       exposure: exposureCur, exposureTarget,
@@ -2088,7 +2153,7 @@
     };
   }
   window.Race3D = {
-    init, setDisplay, getDisplay, getFxState, paintMaterial, stepWeather, stepExposure, initWeather, CLIMATE,
+    init, setDisplay, getDisplay, getFxState, paintMaterial, stepWeather, stepExposure, initWeather, CLIMATE, GRADE, THEMES,
     render,
     renderShowroom,
     resize: applySize,
