@@ -7,6 +7,15 @@ const zlib = require('zlib');
 const { WebSocketServer } = require('ws');
 
 const PORT = process.env.PORT || 3000;
+// Versão do build Godot Web em public/godot-web (cache-busting v0.8.0):
+// o Safari do iPhone já rodou build velho por cache; tudo em /godot-web/
+// sai com no-store e o index.html é reescrito com ?v=<versão> nos assets.
+const GODOT_WEB_VERSION = '0.8.0';
+const NO_STORE = {
+  'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+  Pragma: 'no-cache',
+  Expires: '0',
+};
 const PUBLIC = path.join(__dirname, 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.wasm': 'application/wasm', '.pck': 'application/octet-stream' };
 
@@ -31,7 +40,7 @@ const server = http.createServer((req, res) => {
           'Content-Type': 'application/wasm',
           'Content-Encoding': 'gzip',
           'Content-Length': gz.length,
-          'Cache-Control': 'no-cache',
+          ...NO_STORE,
           Vary: 'Accept-Encoding',
         });
         return res.end(gz);
@@ -41,7 +50,7 @@ const server = http.createServer((req, res) => {
           res.writeHead(200, {
             'Content-Type': 'application/wasm',
             'Content-Length': data.length,
-            'Cache-Control': 'no-cache',
+            ...NO_STORE,
             Vary: 'Accept-Encoding',
           });
           return res.end(data);
@@ -51,7 +60,7 @@ const server = http.createServer((req, res) => {
           res.writeHead(200, {
             'Content-Type': 'application/wasm',
             'Content-Length': raw.length,
-            'Cache-Control': 'no-cache',
+            ...NO_STORE,
             Vary: 'Accept-Encoding',
           });
           return res.end(raw);
@@ -63,6 +72,20 @@ const server = http.createServer((req, res) => {
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404); return res.end('Não encontrado'); }
     const headers = { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Accept-Ranges': 'bytes' };
+    if (urlPath.startsWith('/godot-web/')) {
+      Object.assign(headers, NO_STORE);
+      headers['X-Asfalto-Godot-Web'] = GODOT_WEB_VERSION;
+      if (urlPath.endsWith('/index.html')) {
+        // cache-busting por versão: js/ícones/splash e o .pck (mainPack)
+        // levam ?v=<versão>; o .wasm vai com no-store (URL fixa do Engine).
+        let html = data.toString('utf8');
+        html = html.replace(/(src|href)="index\.(js|png|icon\.png|apple-touch-icon\.png)"/g,
+          `$1="index.$2?v=${GODOT_WEB_VERSION}"`);
+        html = html.replace('"executable":"index"',
+          `"executable":"index","mainPack":"index.pck?v=${GODOT_WEB_VERSION}"`);
+        data = Buffer.from(html, 'utf8');
+      }
+    }
     // PWA: service worker e manifest sempre frescos, pra atualização chegar rápido.
     if (urlPath === '/sw.js' || urlPath === '/manifest.webmanifest') headers['Cache-Control'] = 'no-cache';
     if (urlPath === '/sw.js') headers['Service-Worker-Allowed'] = '/';
@@ -86,8 +109,7 @@ const server = http.createServer((req, res) => {
     if (urlPath.startsWith('/godot-web/') && /\.(wasm|js|pck|html)$/.test(urlPath)
         && String(req.headers['accept-encoding'] || '').includes('gzip')) {
       const gz = zlib.gzipSync(data, { level: 6 });
-      headers['Content-Encoding'] = 'gzip';
-      headers['Cache-Control'] = 'no-cache'; // godot-web: Safari nunca roda build velho
+      headers['Content-Encoding'] = 'gzip'; // Cache-Control no-store já aplicado acima
       headers['Content-Length'] = gz.length;
       res.writeHead(200, headers);
       return res.end(gz);
