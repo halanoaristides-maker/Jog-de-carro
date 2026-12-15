@@ -3,15 +3,20 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const { WebSocketServer } = require('ws');
 
 const PORT = process.env.PORT || 3000;
 const PUBLIC = path.join(__dirname, 'public');
-const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.wasm': 'application/wasm', '.pck': 'application/octet-stream' };
 
 const server = http.createServer((req, res) => {
   let urlPath = decodeURIComponent(req.url.split('?')[0]);
   if (urlPath === '/') urlPath = '/index.html';
+  // Asfalto Neon Godot Web (teste no iPhone/Safari): /godot-web/ serve a
+  // exportacao HTML5 de public/godot-web sem tocar na web 12.1 nem no relay.
+  if (urlPath === '/godot-web') { res.writeHead(302, { Location: '/godot-web/' }); return res.end(); }
+  if (urlPath === '/godot-web/') urlPath = '/godot-web/index.html';
   const file = path.join(PUBLIC, urlPath);
   if (!file.startsWith(PUBLIC)) { res.writeHead(403); return res.end('Forbidden'); }
   fs.readFile(file, (err, data) => {
@@ -35,6 +40,16 @@ const server = http.createServer((req, res) => {
       headers['Content-Length'] = end - start + 1;
       res.writeHead(206, headers);
       return res.end(data.subarray(start, end + 1));
+    }
+    // gzip p/ arquivos grandes da exportacao Godot Web (wasm ~35 MB -> ~8 MB)
+    if (urlPath.startsWith('/godot-web/') && /\.(wasm|js|pck|html)$/.test(urlPath)
+        && String(req.headers['accept-encoding'] || '').includes('gzip')) {
+      const gz = zlib.gzipSync(data, { level: 6 });
+      headers['Content-Encoding'] = 'gzip';
+      headers['Cache-Control'] = urlPath.endsWith('.html') ? 'no-cache' : 'public, max-age=86400';
+      headers['Content-Length'] = gz.length;
+      res.writeHead(200, headers);
+      return res.end(gz);
     }
     headers['Content-Length'] = data.length;
     res.writeHead(200, headers);
