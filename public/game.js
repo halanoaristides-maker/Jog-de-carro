@@ -1,4 +1,4 @@
-// Asfalto Neon Multiplayer — cliente (v12.0: visual fotorrealista/natural, grade de câmera; gameplay arcade da v11 mantida — derrubadas, manobras/boost, score, slow-motion; reflexos dinâmicos, pintura clearcoat, exposição adaptativa e clima dinâmico da v10;
+// Asfalto Neon Multiplayer — cliente (v12.1: 5 carros de coleção estilo miniatura + vistas de Mossoró/Barcelona reforçadas, sobre a base estável da v12.0; visual fotorrealista/natural, grade de câmera; gameplay arcade da v11 mantida — derrubadas, manobras/boost, score, slow-motion; reflexos dinâmicos, pintura clearcoat, exposição adaptativa e clima dinâmico da v10;
 // HUD estilo GT, câmera de cockpit, áudio de motor por marcha; corrida 3D WebGL via race3d.js,
 // com fallback canvas pseudo-3D se o WebGL/CDN falhar; sem build)
 // Visual original desenhado por código: luz natural de foto, HUD limpo e discreto.
@@ -18,6 +18,13 @@ const CARS = [
   { id: 'eclipse', name: 'Eclipse Neon X',  price: 19500, top: 348, accel: 101, power: 760, weight: 1405, grip: 1.17, brake: 1.26, kind: 'Hyper neon', color: '#311b92' },
   { id: 'rubi',    name: 'Rubi V8',         price: 26000, top: 344, accel: 99,  power: 620, weight: 1470, grip: 1.16, brake: 1.28, kind: 'V8 italiano (original)', color: '#d50000' },
   { id: 'zenite',  name: 'Zênite Absoluto', price: 60000, top: 372, accel: 112, power: 980, weight: 1390, grip: 1.24, brake: 1.38, kind: 'Hipercarro de coleção', color: '#111111' },
+  // v12.1: coleção estilo miniatura (arte original, nomes próprios — inspirados
+  // no clima dos carrinhos colecionáveis, sem copiar marca/modelo de ninguém)
+  { id: 'cranio',  name: 'Crânio Turbo',    price: 4200,  top: 286, accel: 88,  power: 455, weight: 1210, grip: 0.98, brake: 1.04, kind: 'Hot rod de coleção · caveira na grade', color: '#d4a017' },
+  { id: 'duplo',   name: 'Motor Duplo X',   price: 8900,  top: 315, accel: 94,  power: 640, weight: 1350, grip: 1.06, brake: 1.12, kind: 'Coleção · dois motores expostos', color: '#7b1fa2' },
+  { id: 'bolha',   name: 'Bolha Surf',      price: 6800,  top: 300, accel: 85,  power: 430, weight: 1280, grip: 1.05, brake: 1.10, kind: 'Picape futurista · cabine bolha', color: '#00838f' },
+  { id: 'morcego', name: 'Morcego Noturno', price: 16500, top: 340, accel: 100, power: 720, weight: 1440, grip: 1.15, brake: 1.24, kind: 'Coleção noturna · barbatanas', color: '#14161c' },
+  { id: 'muscle',  name: 'Muscle Flamejante', price: 5400, top: 295, accel: 90, power: 520, weight: 1490, grip: 1.00, brake: 1.06, kind: 'Muscle clássico · chamas', color: '#2e7d32' },
 ];
 const COLORS = ['#ff2e88','#00e5ff','#ffd54a','#7c4dff','#00e676','#ff5722','#ffffff','#111111','#2979ff','#e040fb','#76ff03'];
 const PRIZES = [800, 600, 450, 350, 250, 180, 120, 80];
@@ -29,9 +36,9 @@ const MAPS = [
   { id: 'neon', name: 'Noite Neon', icon: '🌃💜', circuit: 'Circuito Distrito Neon', place: 'Baía Leste · Ásia fictícia', pin: [139.69, 35.69], climate: { temp: 23, humidity: 78, label: '🌧️ Noite úmida' },
     desc: 'Cidade à noite: lua, estrelas, letreiros acesos e asfalto brilhando em ciano e rosa.' },
   { id: 'mossoro', name: 'Mossoró', icon: '🌵☀️', circuit: 'Mossoró', place: 'Mossoró-RN · Brasil', pin: [-37.34, -5.19], climate: { temp: 36, humidity: 34, label: '☀️ Sol forte do sertão' },
-    desc: 'Avenidas largas da cidade: canteiros, comércios baixos, palmeiras, vegetação de caatinga e céu forte do sertão potiguar.' },
+    desc: 'Avenidas largas, igreja branca com torre no centro, prédios baixos de telha vermelha, palmeiras e céu forte do sertão potiguar.' },
   { id: 'barcelona', name: 'Barcelona · Eixample', icon: '🏛️🌴', circuit: 'Circuito Eixample', place: 'Barcelona · Espanha', pin: [2.17, 41.39], climate: { temp: 26, humidity: 60, label: '🌤️ Mediterrâneo' },
-    desc: 'Quarteirões em grade com esquinas chanfradas, prédios clássicos, palmeiras, o Mediterrâneo ao lado e montanha ao fundo.' },
+    desc: 'Basílica monumental com torres e guindastes ao fundo, quarteirões de telhado de terracota, avenida arborizada e o Mediterrâneo ao lado.' },
   { id: 'monaco', name: 'Mônaco · Riviera', icon: '🛥️🏙️', circuit: 'Circuito Riviera de Mônaco', place: 'Mônaco · França · Riviera', pin: [7.42, 43.74], climate: { temp: 25, humidity: 64, label: '🌤️ Riviera' },
     desc: 'Circuito urbano apertado: prédios altos colados na pista, porto com iates, barreiras, zebras e um túnel curto.' },
   { id: 'canberra', name: 'Canberra · Lago', icon: '🦘🌳', circuit: 'Circuito Capital do Lago', place: 'Canberra · Austrália', pin: [149.13, -35.28], climate: { temp: 22, humidity: 48, label: '🌤️ Céu amplo' },
@@ -692,6 +699,12 @@ const CAR_SPRITE_SHAPES = [
   { bw: 1.10, bh: 0.84, wingH: 0.54, wing: 'big',    stripe: 2, led: 2, exhaust: 2, wheel: 1.12, extra: 'hyper', accent: '#7c4dff' }, // Eclipse Neon X
   { bw: 1.05, bh: 0.89, wingH: 0.26, wing: 'duck',   stripe: 0, led: 3, exhaust: 3, wheel: 1.07, extra: 'v8',    accent: '#ffffff' }, // Rubi V8
   { bw: 1.13, bh: 0.82, wingH: 0.58, wing: 'big',    stripe: 2, led: 2, exhaust: 4, wheel: 1.15, extra: 'hyper', accent: '#b388ff' }, // Zênite Absoluto
+  // v12.1 coleção miniatura: rodas traseiras exageradas e detalhes próprios
+  { bw: 1.02, bh: 1.06, wingH: 0.10, wing: 'none',   stripe: 0, led: 0, exhaust: 2, wheel: 1.34, extra: 'skullrod', accent: '#ffd54a' }, // Crânio Turbo
+  { bw: 1.08, bh: 0.94, wingH: 0.30, wing: 'duck',   stripe: 1, led: 1, exhaust: 4, wheel: 1.26, extra: 'twinengine', accent: '#ff9100' }, // Motor Duplo X
+  { bw: 1.00, bh: 1.12, wingH: 0.08, wing: 'none',   stripe: 1, led: 1, exhaust: 2, wheel: 1.08, extra: 'bubblepickup', accent: '#ffd54a' }, // Bolha Surf
+  { bw: 1.12, bh: 0.84, wingH: 0.62, wing: 'big',    stripe: 0, led: 1, exhaust: 2, wheel: 1.18, extra: 'batcar', accent: '#90caf9' }, // Morcego Noturno
+  { bw: 1.06, bh: 0.98, wingH: 0.16, wing: 'lip',    stripe: 2, led: 3, exhaust: 2, wheel: 1.22, extra: 'muscleflame', accent: '#ff6d00' }, // Muscle Flamejante
 ];
 const carIconCache = new Map();
 function carSprite(color, variant) {
@@ -702,7 +715,7 @@ function carSprite(color, variant) {
   const g = c.getContext('2d');
   const cx = W / 2, base = H * 0.88; // linha do chão
   const dark = shade(color, -0.45), darker = shade(color, -0.68), light = shade(color, 0.35), lighter = shade(color, 0.62);
-  const shape = CAR_SPRITE_SHAPES[((variant % 13) + 13) % 13];
+  const shape = CAR_SPRITE_SHAPES[((variant % CAR_SPRITE_SHAPES.length) + CAR_SPRITE_SHAPES.length) % CAR_SPRITE_SHAPES.length]; // v12.1: 18 modelos (cliente antigo cai em modelo padrão sem quebrar)
   const wingH = shape.wingH;
   const stripe = shape.stripe === 1;
   const twinStripe = shape.stripe === 2;
@@ -815,7 +828,7 @@ function carSprite(color, variant) {
   g.beginPath();
   g.moveTo(cx - W * 0.012, base - H * 0.86); g.lineTo(cx + W * 0.012, base - H * 0.86);
   g.lineTo(cx + W * 0.03, base - H * 0.76); g.lineTo(cx - W * 0.03, base - H * 0.76); g.closePath(); g.fill();
-  if (variant >= 4) { // tomada de ar no teto (modelos novos)
+  if (variant >= 4 && variant <= 12) { // tomada de ar no teto (modelos da v7)
     g.fillStyle = darker;
     g.beginPath(); g.roundRect(cx - W * 0.045, base - H * 0.885, W * 0.09, H * 0.055, 7); g.fill();
     g.fillStyle = 'rgba(5,8,16,.9)';
@@ -942,6 +955,61 @@ function carSprite(color, variant) {
     g.beginPath(); g.moveTo(cx - 4, base - H * 0.52); g.lineTo(cx + 4, base - H * 0.52);
     g.lineTo(cx + 2, base - H * 0.86); g.lineTo(cx - 2, base - H * 0.86); g.closePath(); g.fill();
     g.fillStyle = accent; g.fillRect(cx - 2, base - H * 0.86, 4, H * 0.34);
+  } else if (shape.extra === 'skullrod') { // v12.1 hot rod: caveira cromada + escapamentos laterais
+    g.fillStyle = '#e8e2d2'; g.beginPath(); g.ellipse(cx, base - H * 0.42, W * 0.085, H * 0.105, 0, 0, 7); g.fill();
+    g.fillRect(cx - W * 0.05, base - H * 0.345, W * 0.10, H * 0.055);
+    g.fillStyle = '#101016';
+    for (const sd of [-1, 1]) { g.beginPath(); g.ellipse(cx + sd * W * 0.038, base - H * 0.44, W * 0.026, H * 0.038, 0, 0, 7); g.fill(); }
+    g.beginPath(); g.moveTo(cx, base - H * 0.405); g.lineTo(cx - W * 0.016, base - H * 0.36); g.lineTo(cx + W * 0.016, base - H * 0.36); g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(16,16,22,.8)'; g.lineWidth = 2.5;
+    for (let i = -2; i <= 2; i++) { g.beginPath(); g.moveTo(cx + i * W * 0.02, base - H * 0.345); g.lineTo(cx + i * W * 0.02, base - H * 0.30); g.stroke(); }
+    g.strokeStyle = '#c7ccd6'; g.lineWidth = 7; g.lineCap = 'round';
+    for (const sd of [-1, 1]) for (let i = 0; i < 3; i++) {
+      g.beginPath(); g.moveTo(cx + sd * W * 0.30, base - H * (0.30 + i * 0.055));
+      g.quadraticCurveTo(cx + sd * W * 0.44, base - H * (0.28 + i * 0.055), cx + sd * W * 0.47, base - H * (0.20 + i * 0.04)); g.stroke();
+    }
+  } else if (shape.extra === 'twinengine') { // v12.1 dois compressores cromados sobre o capô
+    for (const sd of [-1, 1]) {
+      const ex = cx + sd * W * 0.17, ey = base - H * 0.62;
+      const eg = g.createLinearGradient(ex - W * 0.09, 0, ex + W * 0.09, 0);
+      eg.addColorStop(0, '#6d7482'); eg.addColorStop(0.5, '#eef2f8'); eg.addColorStop(1, '#565d6a');
+      g.fillStyle = eg; g.beginPath(); g.roundRect(ex - W * 0.09, ey - H * 0.10, W * 0.18, H * 0.16, 8); g.fill();
+      g.fillStyle = '#14161c'; g.beginPath(); g.ellipse(ex, ey - H * 0.10, W * 0.085, H * 0.045, 0, 0, 7); g.fill();
+      g.fillStyle = accent; g.fillRect(ex - W * 0.09, ey + H * 0.035, W * 0.18, 4);
+    }
+  } else if (shape.extra === 'bubblepickup') { // v12.1 cabine bolha de vidro + caçamba
+    const bg = g.createRadialGradient(cx - W * 0.08, base - H * 0.86, 8, cx, base - H * 0.66, W * 0.30);
+    bg.addColorStop(0, 'rgba(220,245,255,.95)'); bg.addColorStop(0.55, 'rgba(120,190,225,.55)'); bg.addColorStop(1, 'rgba(30,70,105,.75)');
+    g.fillStyle = bg; g.beginPath(); g.ellipse(cx, base - H * 0.64, W * 0.255, H * 0.24, 0, Math.PI, 0); g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 4;
+    g.beginPath(); g.ellipse(cx, base - H * 0.64, W * 0.255, H * 0.24, 0, Math.PI * 1.08, Math.PI * 1.55); g.stroke();
+    g.fillStyle = 'rgba(8,10,16,.9)'; g.fillRect(cx - W * 0.34, base - H * 0.50, W * 0.68, H * 0.07); // borda da caçamba
+    g.fillStyle = accent; g.fillRect(cx - W * 0.34, base - H * 0.50, W * 0.68, 4);
+  } else if (shape.extra === 'batcar') { // v12.1 barbatanas noturnas (sem símbolo de ninguém)
+    for (const sd of [-1, 1]) {
+      g.fillStyle = '#0b0d12'; g.beginPath();
+      g.moveTo(cx + sd * W * 0.30, base - H * 0.46);
+      g.lineTo(cx + sd * W * 0.50, base - H * 0.88);
+      g.lineTo(cx + sd * W * 0.47, base - H * 0.40);
+      g.quadraticCurveTo(cx + sd * W * 0.38, base - H * 0.50, cx + sd * W * 0.30, base - H * 0.46);
+      g.closePath(); g.fill();
+      g.strokeStyle = accent; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(cx + sd * W * 0.50, base - H * 0.88); g.lineTo(cx + sd * W * 0.47, base - H * 0.40); g.stroke();
+    }
+    g.save(); g.shadowColor = '#7fc4ff'; g.shadowBlur = 16; g.fillStyle = '#bfe3ff';
+    g.fillRect(cx - W * 0.30, base - H * 0.385, W * 0.60, H * 0.022); g.restore();
+  } else if (shape.extra === 'muscleflame') { // v12.1 chamas pintadas nas laterais
+    for (const sd of [-1, 1]) for (let i = 0; i < 3; i++) {
+      g.fillStyle = ['#ff6d00', '#ff9100', '#ffc400'][i];
+      const fy = base - H * (0.30 + i * 0.055);
+      g.beginPath();
+      g.moveTo(cx + sd * W * 0.44, fy);
+      g.quadraticCurveTo(cx + sd * W * (0.30 - i * 0.03), fy - H * 0.075, cx + sd * W * (0.16 - i * 0.02), fy - H * 0.01);
+      g.quadraticCurveTo(cx + sd * W * 0.30, fy + H * 0.015, cx + sd * W * 0.44, fy + H * 0.035);
+      g.closePath(); g.fill();
+    }
+    g.fillStyle = '#101016'; g.beginPath(); g.roundRect(cx - W * 0.10, base - H * 0.60, W * 0.20, H * 0.07, 6); g.fill(); // scoop do capô
+    g.fillStyle = accent; g.fillRect(cx - W * 0.10, base - H * 0.545, W * 0.20, 4);
   }
   // pintura metálica: flocos de metal + banda de reflexo do horizonte (verniz)
   g.save(); g.clip(body);
@@ -1923,6 +1991,9 @@ function burstSparks(x, y, n) {
 }
 
 function loop(t) {
+  // v12.1 segurança da largada: agenda o próximo frame ANTES de tudo — uma
+  // falha de gráfico nunca mata o loop nem congela a partida (lição da 13.0)
+  if (racing || countdownOn || finishing) requestAnimationFrame(loop);
   const rawMs = t - lastT;
   const rawDt = Math.min(0.05, rawMs / 1000 || 0.016); lastT = t; // dt com teto: não espirala
   if (arcade.slowmo > 0) arcade.slowmo = Math.max(0, arcade.slowmo - rawDt);
@@ -2239,7 +2310,9 @@ function loop(t) {
     if (p.type === 'mark') { p.size += 130 * dt; p.x += Math.sign(p.vx) * 90 * dt; }
     if (p.type === 'smoke' || p.type === 'dust') { p.size += 46 * dt; p.vy -= 26 * dt; }
   }
-  draw(usingNitro);
+  try { draw(usingNitro); } catch (e) { /* v12.1: gráfico degrada, corrida continua */
+    try { document.body.classList.remove('racing3d'); ctx.clearRect(0, 0, W, H); } catch (e2) {}
+  }
   // HUD estilo GT: velocímetro/marcha/RPM a ~12x/s, lista de pilotos 2x/s
   if (t - lastHudAt >= 80) {
     lastHudAt = t;
@@ -2286,7 +2359,6 @@ function loop(t) {
       if (hudCache.rows !== rows) { hudEls.ranking.innerHTML = rows; hudCache.rows = rows; }
     }
   }
-  if (racing || countdownOn || finishing) requestAnimationFrame(loop);
 }
 
 // ---------- cenário ----------
@@ -2757,14 +2829,15 @@ function draw(usingNitro) {
   const W = canvas.width, H = canvas.height;
   if (!W || !H) return;
   if ((racing || countdownOn || finishing) && window.Race3D && Race3D.supported) { // v9: finishing também é 3D (antes caía no cenário 2D após a chegada)
-    const ok = Race3D.render({
+    let ok = false;
+    try { ok = Race3D.render({
       map: currentMap, me, rivals: [...rivals.values()], traffic, obstacles, nitroPickups,
       raceLength, lapLength: LAP_LEN, laps: RACE_LAPS, trackPoint, curvatureAt, cars: CARS, saveCar: save.car, saveColor: save.color, custom: save.custom, jumpLift: me.jumpH || 0,
       usingNitro: !!usingNitro, braking: brakingNow, jumpT, shake, racing, arcade: { slowmo: arcade.slowmo > 0, damage: arcade.damage, mult: arcade.mult, score: arcade.score },
       countdown: countdownOn, cameraMode: save.camera,
       countdownK: countdownOn ? clamp((performance.now() - countdownStartAt) / (countdownTotal * 1000), 0, 1) : 1,
       sparkBurst: sparkBurst3d,
-    });
+    }); } catch (e) { ok = false; } // v12.1: 3D falhou -> fallback 2D assume, largada intacta
     sparkBurst3d = null;
     if (ok) { document.body.classList.add('racing3d'); drawOverlayFx(usingNitro); return; }
   }

@@ -1,4 +1,4 @@
-// Asfalto Neon 12.0 — renderizador 3D + showroom/pódio do menu (WebGL/Three.js).
+// Asfalto Neon 12.1 — renderizador 3D (5 carros de coleção + vistas Mossoró/Barcelona, sobre a base estável da 12.0) + showroom/pódio do menu (WebGL/Three.js).
 // v12.0: direção fotorrealista/natural — grade de cor fiel (sem saturação
 // quente da v11), luz de câmera (ACES + exposição calibrada), materiais com
 // textura (asfalto granulado, concreto com juntas, fachadas com sujeira),
@@ -427,8 +427,14 @@
     { len: 4.80, cab: 0.70, wing: 1.02, stripe: 2, suv: 0,    kind: 'hyper', width: 2.04, wheelR: 0.41, light: 'full',  exhaust: 2 }, // Eclipse Neon X
     { len: 4.54, cab: 0.72, wing: 0.54, stripe: 0, suv: 0,    kind: 'v8',    width: 1.96, wheelR: 0.39, light: 'round', exhaust: 3 }, // Rubi V8
     { len: 4.84, cab: 0.68, wing: 1.10, stripe: 2, suv: 0,    kind: 'hyper', width: 2.08, wheelR: 0.42, light: 'full',  exhaust: 4 }, // Zênite Absoluto
+    // v12.1 coleção miniatura (arte original): rodas traseiras grandes, detalhes exagerados
+    { len: 4.35, cab: 0.92, wing: 0.34, stripe: 0, suv: 0.10, kind: 'skullrod',     width: 1.90, wheelR: 0.38, rearWheel: 1.38, light: 'split', exhaust: 2 }, // Crânio Turbo
+    { len: 4.62, cab: 0.80, wing: 0.58, stripe: 1, suv: 0,    kind: 'twinengine',   width: 1.98, wheelR: 0.39, rearWheel: 1.26, light: 'bar',   exhaust: 4 }, // Motor Duplo X
+    { len: 4.55, cab: 0.98, wing: 0.34, stripe: 1, suv: 0.08, kind: 'bubblepickup', width: 1.90, wheelR: 0.37, rearWheel: 1.10, light: 'bar',   exhaust: 2 }, // Bolha Surf
+    { len: 4.90, cab: 0.70, wing: 1.04, stripe: 0, suv: 0,    kind: 'batcar',       width: 2.06, wheelR: 0.41, rearWheel: 1.18, light: 'full',  exhaust: 2 }, // Morcego Noturno
+    { len: 4.68, cab: 0.84, wing: 0.46, stripe: 2, suv: 0,    kind: 'muscleflame',  width: 1.96, wheelR: 0.39, rearWheel: 1.24, light: 'round', exhaust: 2 }, // Muscle Flamejante
   ];
-  const ACCENTS = ['#00e5ff', '#69f0ae', '#ffd54a', '#ff5722', '#b388ff', '#00e5ff', '#ffd54a', '#40c4ff', '#ffab40', '#e040fb', '#7c4dff', '#ffffff', '#b388ff'];
+  const ACCENTS = ['#00e5ff', '#69f0ae', '#ffd54a', '#ff5722', '#b388ff', '#00e5ff', '#ffd54a', '#40c4ff', '#ffab40', '#e040fb', '#7c4dff', '#ffffff', '#b388ff', '#ffd54a', '#ff9100', '#ffd54a', '#90caf9', '#ff6d00'];
   function bodyGeometry(shape, width, cabOnly) {
     const L = shape.len / 2;
     const s = new THREE.Shape();
@@ -557,12 +563,78 @@
     if (shape.kind === 'hatch' || shape.kind === 'suv') { // spoiler de teto
       group.add(new THREE.Mesh(mergeParts([{ geo: box(W * 0.82, 0.06, 0.34), y: shape.cab + 0.42 + shape.suv, z: L * 0.62, rx: 0.12 }]), paint));
     }
+
+    // v12.1 detalhes dos carros de coleção (arte original, leve: primitivas mescladas)
+    if (shape.kind === 'skullrod') { // caveira cromada na grade + motor exposto + escapamentos laterais
+      const bone = new THREE.MeshStandardMaterial({ color: 0xe8e2d2, roughness: 0.45, metalness: 0.25, envMap, envMapIntensity: 0.9 });
+      const skullParts = [
+        { geo: new THREE.SphereGeometry(0.30, 14, 12), y: 0.58, z: -L - 0.10, sx: 0.92, sy: 1.08, sz: 0.72 },
+        { geo: box(0.34, 0.20, 0.22), y: 0.33, z: -L - 0.12 },
+        { geo: box(0.52, 0.34, 0.85), y: 0.92, z: -L + 0.62 },
+      ];
+      group.add(new THREE.Mesh(mergeParts(skullParts), bone));
+      const socketParts = [];
+      for (const sd of [-1, 1]) socketParts.push({ geo: cyl(0.085, 0.085, 0.10, 12), x: sd * 0.13, y: 0.62, z: -L - 0.30, rx: Math.PI / 2 });
+      socketParts.push({ geo: new THREE.ConeGeometry(0.06, 0.14, 4), y: 0.47, z: -L - 0.31, rx: Math.PI });
+      group.add(new THREE.Mesh(mergeParts(socketParts), dark));
+      const pipeParts = [];
+      for (const sd of [-1, 1]) for (let i = 0; i < 3; i++)
+        pipeParts.push({ geo: cyl(0.045, 0.045, 1.65, 8), x: sd * (W / 2 + 0.10), y: 0.42 + i * 0.13, z: 0.35, rx: Math.PI / 2 });
+      for (const sd of [-1, 1]) pipeParts.push({ geo: cyl(0.07, 0.09, 0.42, 10), x: sd * 0.30, y: 1.16, z: -L + 0.62 });
+      group.add(new THREE.Mesh(mergeParts(pipeParts), chrome));
+    } else if (shape.kind === 'twinengine') { // dois compressores cromados lado a lado no capô
+      const blowerParts = [], intakeParts = [];
+      for (const sd of [-1, 1]) {
+        blowerParts.push({ geo: box(0.46, 0.34, 0.78), x: sd * 0.40, y: 0.98, z: -L + 0.78 });
+        blowerParts.push({ geo: cyl(0.13, 0.13, 0.80, 12), x: sd * 0.40, y: 1.18, z: -L + 0.78, rx: Math.PI / 2 });
+        intakeParts.push({ geo: box(0.50, 0.13, 0.34), x: sd * 0.40, y: 1.30, z: -L + 0.62, rx: -0.18 });
+      }
+      group.add(new THREE.Mesh(mergeParts(blowerParts), chrome));
+      group.add(new THREE.Mesh(mergeParts(intakeParts), dark));
+    } else if (shape.kind === 'bubblepickup') { // cabine bolha de vidro + caçamba aberta
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.86, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2), glass);
+      dome.scale.set(0.92, 0.86, 1.28); dome.position.set(0, 0.78, -0.28); dome.castShadow = true;
+      group.add(dome);
+      const bedParts = [];
+      for (const sd of [-1, 1]) bedParts.push({ geo: box(0.10, 0.34, 1.55), x: sd * (W / 2 - 0.06), y: 0.82, z: L - 0.85 });
+      bedParts.push({ geo: box(W - 0.12, 0.34, 0.10), y: 0.82, z: L - 0.08 });
+      bedParts.push({ geo: box(W - 0.24, 0.06, 1.50), y: 0.66, z: L - 0.85 });
+      group.add(new THREE.Mesh(mergeParts(bedParts), paint));
+      group.add(new THREE.Mesh(mergeParts([{ geo: box(0.9, 0.16, 0.5), y: 0.78, z: L - 0.85 }]), accent));
+    } else if (shape.kind === 'batcar') { // barbatanas noturnas + nariz pontudo (sem símbolo)
+      const finParts = [];
+      for (const sd of [-1, 1]) {
+        finParts.push({ geo: box(0.07, 0.95, 1.35), x: sd * (W / 2 - 0.10), y: 1.02, z: L - 0.62, rx: -0.38 });
+        finParts.push({ geo: box(0.07, 0.55, 0.85), x: sd * (W / 2 - 0.10), y: 0.72, z: -L + 0.55, rx: 0.30 });
+      }
+      finParts.push({ geo: new THREE.ConeGeometry(0.34, 0.85, 4), y: 0.42, z: -L - 0.28, rx: -Math.PI / 2, ry: Math.PI / 4, sx: 1.7, sy: 1, sz: 0.62 });
+      group.add(new THREE.Mesh(mergeParts(finParts), dark));
+      const glowMat = new THREE.MeshStandardMaterial({ color: 0x10202e, emissive: 0x7fc4ff, emissiveIntensity: 2.0 });
+      group.add(new THREE.Mesh(mergeParts([{ geo: box(W * 0.72, 0.06, 0.05), y: 0.60, z: -L - 0.04 }]), glowMat));
+    } else if (shape.kind === 'muscleflame') { // chamas pintadas + scoop + para-choque cromado
+      const flameMats = [0xff6d00, 0xff9100, 0xffc400].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.4, metalness: 0.3, envMap, envMapIntensity: 0.8 }));
+      flameMats.forEach((m, i) => {
+        const parts = [];
+        for (const sd of [-1, 1])
+          parts.push({ geo: new THREE.ConeGeometry(0.16 - i * 0.03, 1.55 - i * 0.28, 6), x: sd * (W / 2 + 0.045), y: 0.52 + i * 0.14, z: 0.55 - i * 0.16, rx: -Math.PI / 2, sx: 0.28, sy: 1, sz: 1 });
+        group.add(new THREE.Mesh(mergeParts(parts), m));
+      });
+      group.add(new THREE.Mesh(mergeParts([{ geo: box(0.52, 0.20, 0.62), y: 0.94, z: -L + 0.85 }]), dark));
+      group.add(new THREE.Mesh(mergeParts([
+        { geo: box(W * 0.96, 0.14, 0.12), y: 0.34, z: -L - 0.10 },
+        { geo: box(W * 0.96, 0.14, 0.12), y: 0.34, z: L + 0.10 },
+      ]), chrome));
+    }
     // rodas (girando + esterçando na frente)
     const tireMat = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.92, metalness: 0.05 });
     const wheels = [];
     const wheelR = shape.wheelR || 0.37;
+    const rearR = wheelR * (shape.rearWheel || 1); // v12.1: traseira exagerada nos de coleção
     const wheelGeo = mergeParts([
       { geo: cyl(wheelR, wheelR, 0.30, 22), rz: Math.PI / 2 },
+    ]);
+    const rearWheelGeo = rearR === wheelR ? wheelGeo : mergeParts([
+      { geo: cyl(rearR, rearR, 0.38, 24), rz: Math.PI / 2 },
     ]);
     const hubGeo = mergeParts([ // v12 raios finos + cubo
       { geo: cyl(wheelR * 0.20, wheelR * 0.20, 0.34, 12), rz: Math.PI / 2 },
@@ -574,9 +646,10 @@
     const discMat = new THREE.MeshStandardMaterial({ color: 0x8f959c, metalness: 0.9, roughness: 0.38 });
     const caliperMat = new THREE.MeshStandardMaterial({ color: 0x9e2b25, roughness: 0.5 });
     for (const [wx, wz, front] of [[-0.84, -1.42, 1], [0.84, -1.42, 1], [-0.84, 1.42, 0], [0.84, 1.42, 0]]) {
-      const steerG = new THREE.Group(); steerG.position.set(wx * (W / 1.86), wheelR, wz);
+      const rNow = front ? wheelR : rearR;
+      const steerG = new THREE.Group(); steerG.position.set(wx * (W / 1.86), rNow, wz);
       const spinG = new THREE.Group();
-      const tire = new THREE.Mesh(wheelGeo, tireMat); tire.castShadow = true;
+      const tire = new THREE.Mesh(front ? wheelGeo : rearWheelGeo, tireMat); tire.castShadow = true;
       const disc = new THREE.Mesh(discGeo, discMat); spinG.add(disc);
       const caliper = new THREE.Mesh(box(0.32, wheelR * 0.42, wheelR * 0.30), caliperMat);
       caliper.position.set(0, wheelR * 0.30, wheelR * 0.34); steerG.add(caliper); // pinça fixa (não gira)
@@ -1378,23 +1451,157 @@
         const lid = new THREE.Mesh(new THREE.ConeGeometry(4.8, 2.0, 18), conc); lid.position.y = 23.2; g.add(lid);
         placeAt(g, sAt, -(ROAD_HALF + 44));
       }
+      // v12.1 vista de Mossoró (foto real): igreja branca de torre alta no centro,
+      // prédios baixos de telha vermelha, palmeiras na praça e skyline ao fundo
+      const terra = new THREE.MeshStandardMaterial({ color: 0xa85a38, roughness: 0.9 });
+      const darkWin = new THREE.MeshStandardMaterial({ color: 0x2c3844, roughness: 0.4, metalness: 0.3 });
       const church = new THREE.Group();
-      const nave = new THREE.Mesh(box(11, 9, 22), white); nave.position.y = 4.5; church.add(nave);
-      const tower = new THREE.Mesh(box(4.6, 21, 4.6), white); tower.position.set(0, 10.5, -12); tower.castShadow = true; church.add(tower);
-      const spire = new THREE.Mesh(new THREE.ConeGeometry(3.4, 6.5, 4), new THREE.MeshStandardMaterial({ color: 0xb3541e, roughness: 0.8 }));
-      spire.position.set(0, 24.2, -12); spire.rotation.y = Math.PI / 4; church.add(spire);
+      const nave = new THREE.Mesh(box(11, 9, 22), white); nave.position.y = 4.5; nave.castShadow = true; church.add(nave);
+      const naveRoof = new THREE.Mesh(new THREE.ConeGeometry(8.6, 3.6, 4), terra);
+      naveRoof.position.y = 10.8; naveRoof.rotation.y = Math.PI / 4; naveRoof.scale.set(0.78, 1, 1.55); church.add(naveRoof);
+      const tower = new THREE.Mesh(box(4.6, 23, 4.6), white); tower.position.set(0, 11.5, -12); tower.castShadow = true; church.add(tower);
+      const belfry = new THREE.Mesh(box(3.6, 4.2, 3.6), white); belfry.position.set(0, 25, -12); church.add(belfry);
+      for (const sd of [-1, 1]) { // janelas em arco do campanário e da nave
+        const bw = new THREE.Mesh(box(0.18, 2.6, 1.1), darkWin); bw.position.set(sd * 1.85, 25.2, -12); church.add(bw);
+        for (let i = 0; i < 3; i++) {
+          const nw = new THREE.Mesh(box(0.18, 3.4, 1.3), darkWin);
+          nw.position.set(sd * 5.55, 5.2, -6 + i * 6); church.add(nw);
+        }
+      }
+      const door = new THREE.Mesh(box(2.2, 4.4, 0.25), new THREE.MeshStandardMaterial({ color: 0x5a4030, roughness: 0.85 }));
+      door.position.set(0, 2.2, -14.35); church.add(door);
+      const spire = new THREE.Mesh(new THREE.ConeGeometry(3.2, 7.5, 4), terra);
+      spire.position.set(0, 30.8, -12); spire.rotation.y = Math.PI / 4; spire.castShadow = true; church.add(spire);
+      const crossV = new THREE.Mesh(box(0.16, 2.0, 0.16), conc); crossV.position.set(0, 35.4, -12); church.add(crossV);
+      const crossH = new THREE.Mesh(box(1.1, 0.16, 0.16), conc); crossH.position.set(0, 35.7, -12); church.add(crossH);
+      const plazaFloor = new THREE.Mesh(box(36, 0.25, 46), new THREE.MeshStandardMaterial({ color: 0xcdbb9c, roughness: 0.95 }));
+      plazaFloor.position.y = 0.12; church.add(plazaFloor);
       placeAt(church, 1750, -(ROAD_HALF + 40));
+      // casas/comércios baixos de telha vermelha dos dois lados (fora da pista)
+      const roofSpots = [];
+      for (let sAt = 60; sAt < state.raceLength; sAt += 46) for (const side of [-1, 1]) {
+        const seed = Math.floor(sAt / 46) * 53 + (side > 0 ? 7 : 0);
+        if (hash(seed) < 0.8 * preset().detail) roofSpots.push({ s: sAt, side, seed });
+      }
+      if (roofSpots.length) {
+        const bodies = new THREE.InstancedMesh(box(9, 5.5, 11), new THREE.MeshStandardMaterial({ roughness: 0.92 }), roofSpots.length);
+        const roofs = new THREE.InstancedMesh(new THREE.ConeGeometry(7.6, 2.8, 4), terra, roofSpots.length);
+        const wallCols = [0xe8ddc8, 0xdfd0b4, 0xf0e6d2, 0xd8c8ae, 0xe2d4ba];
+        roofSpots.forEach((t, i) => {
+          const off = t.side * (ROAD_HALF + 17 + hash(t.seed) * 7);
+          const f = trackFrame(state, clamp(t.s, 0, state.raceLength), off / LANE_M);
+          const hgt = 0.85 + hash(t.seed + 2) * 0.5;
+          dummy.position.set(f.x, f.y + 2.75 * hgt, f.z); dummy.rotation.set(0, -f.h, 0);
+          dummy.scale.set(1, hgt, 1); dummy.updateMatrix(); bodies.setMatrixAt(i, dummy.matrix);
+          bodies.setColorAt(i, new THREE.Color(wallCols[i % wallCols.length]));
+          dummy.position.y = f.y + 5.5 * hgt + 1.35; dummy.rotation.set(0, -f.h + Math.PI / 4, 0);
+          dummy.scale.set(0.82, 1, 1.02); dummy.updateMatrix(); roofs.setMatrixAt(i, dummy.matrix);
+        });
+        bodies.frustumCulled = roofs.frustumCulled = false;
+        bodies.castShadow = preset().shadow > 0;
+        scene.add(bodies); scene.add(roofs);
+      }
+      // skyline distante de torres claras (fundo da foto)
+      const skySpots = [];
+      for (let sAt = 140; sAt < state.raceLength; sAt += 190) skySpots.push(sAt);
+      if (skySpots.length) {
+        const towers = new THREE.InstancedMesh(box(13, 34, 13),
+          new THREE.MeshStandardMaterial({ color: 0xd9d2c2, roughness: 0.9 }), skySpots.length);
+        skySpots.forEach((sAt, i) => {
+          const side = i % 2 ? 1 : -1;
+          const f = trackFrame(state, clamp(sAt, 0, state.raceLength), side * (ROAD_HALF + 95 + hash(sAt) * 40) / LANE_M);
+          const hgt = 0.7 + hash(sAt + 5) * 0.9;
+          dummy.position.set(f.x, f.y + 17 * hgt, f.z); dummy.rotation.set(0, hash(sAt) * 0.8, 0);
+          dummy.scale.set(1, hgt, 1); dummy.updateMatrix(); towers.setMatrixAt(i, dummy.matrix);
+        });
+        towers.frustumCulled = false; scene.add(towers);
+      }
     }
     if (map === 'barcelona') {
-      // torres modernas genéricas ao fundo + praças octogonais do Eixample (calçada)
-      for (let i = 0; i < 4; i++) {
-        const g = new THREE.Group();
-        const hgt = 52 + i * 9;
-        const tower = new THREE.Mesh(cyl(3.2, 5.2, hgt, 10), new THREE.MeshStandardMaterial({ color: 0xcbb894, roughness: 0.85 }));
-        tower.position.y = hgt / 2; tower.castShadow = true; g.add(tower);
-        const tip = new THREE.Mesh(new THREE.ConeGeometry(3.0, 11, 10), new THREE.MeshStandardMaterial({ color: 0x8a6a4a, roughness: 0.8 }));
-        tip.position.y = hgt + 5.5; g.add(tip);
-        placeAt(g, 1050 + i * 26, -(ROAD_HALF + 58 + (i % 2) * 14));
+      // v12.1 vista de Barcelona (foto real): basílica monumental de pedra com
+      // torres em construção e guindastes, grade de quarteirões de terracota,
+      // avenida arborizada e o Mediterrâneo à direita (mar já existente)
+      const stone = new THREE.MeshStandardMaterial({ color: 0xc4ab84, roughness: 0.88 });
+      const stoneDark = new THREE.MeshStandardMaterial({ color: 0xa8906c, roughness: 0.9 });
+      const basilica = new THREE.Group();
+      const naveB = new THREE.Mesh(box(30, 26, 52), stone); naveB.position.y = 13; naveB.castShadow = true; basilica.add(naveB);
+      const apse = new THREE.Mesh(cyl(13, 15, 22, 12), stoneDark); apse.position.set(0, 11, 30); basilica.add(apse);
+      const spireHeights = [58, 66, 62, 70, 64, 72, 60, 68];
+      spireHeights.forEach((hgt, i) => {
+        const col = i % 4, row = Math.floor(i / 4);
+        const tx = -13.5 + col * 9, tz = row ? 18 : -18;
+        const tower = new THREE.Mesh(cyl(2.6, 4.4, hgt, 10), i % 2 ? stone : stoneDark);
+        tower.position.set(tx, hgt / 2, tz); tower.castShadow = true; basilica.add(tower);
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(2.7, 10, 10), stoneDark);
+        tip.position.set(tx, hgt + 5, tz); basilica.add(tip);
+        const finial = new THREE.Mesh(new THREE.SphereGeometry(0.9, 10, 8),
+          new THREE.MeshStandardMaterial({ color: i % 3 ? 0xb3541e : 0xd4af37, roughness: 0.5, metalness: 0.4 }));
+        finial.position.set(tx, hgt + 10.6, tz); basilica.add(finial);
+      });
+      const central = new THREE.Mesh(cyl(4.2, 7.5, 84, 12), stone);
+      central.position.set(0, 42, 0); central.castShadow = true; basilica.add(central);
+      const centralTip = new THREE.Mesh(new THREE.ConeGeometry(4.4, 14, 12), stoneDark);
+      centralTip.position.set(0, 91, 0); basilica.add(centralTip);
+      const crossB = new THREE.Mesh(box(0.35, 5.5, 0.35), conc); crossB.position.set(0, 100.5, 0); basilica.add(crossB);
+      const crossBh = new THREE.Mesh(box(3.2, 0.35, 0.35), conc); crossBh.position.set(0, 101.4, 0); basilica.add(crossBh);
+      // guindastes de obra (torre + lança + cabo)
+      const craneMat = new THREE.MeshStandardMaterial({ color: 0xd8a028, roughness: 0.6, metalness: 0.4 });
+      for (const [cx2, cz2, rot] of [[-24, -6, 0.5], [22, 14, -0.9], [6, -34, 1.9]]) {
+        const crane = new THREE.Group();
+        const mast = new THREE.Mesh(box(1.1, 78, 1.1), craneMat); mast.position.y = 39; crane.add(mast);
+        const jib = new THREE.Mesh(box(34, 0.9, 0.9), craneMat); jib.position.set(11, 78, 0); crane.add(jib);
+        const counter = new THREE.Mesh(box(5, 3.4, 2.2), conc); counter.position.set(-7.5, 76.4, 0); crane.add(counter);
+        const cable = new THREE.Mesh(cyl(0.05, 0.05, 30, 4), conc); cable.position.set(24, 63, 0); crane.add(cable);
+        const load = new THREE.Mesh(box(2.6, 1.8, 2.6), stoneDark); load.position.set(24, 47, 0); crane.add(load);
+        crane.position.set(cx2, 0, cz2); crane.rotation.y = rot;
+        basilica.add(crane);
+      }
+      placeAt(basilica, 1150, -(ROAD_HALF + 78));
+      // quarteirões de telhado de terracota dos dois lados (grade do Eixample)
+      const terraB = new THREE.MeshStandardMaterial({ color: 0xa86240, roughness: 0.92 });
+      const blockSpots = [];
+      for (let sAt = 40; sAt < state.raceLength; sAt += 58) for (const side of [-1, 1]) {
+        if (side > 0 && hash(sAt) < 0.55) continue; // direita abre pro mar
+        blockSpots.push({ s: sAt, side, seed: Math.floor(sAt / 58) * 31 + (side > 0 ? 3 : 0) });
+      }
+      if (blockSpots.length) {
+        const blocks = new THREE.InstancedMesh(box(17, 15, 17), new THREE.MeshStandardMaterial({ roughness: 0.92 }), blockSpots.length);
+        const roofsB = new THREE.InstancedMesh(new THREE.ConeGeometry(13.4, 3.4, 4), terraB, blockSpots.length);
+        const wallColsB = [0xd8c4a4, 0xcbb694, 0xe0cdb0, 0xc4ac88];
+        blockSpots.forEach((t, i) => {
+          const off = t.side * (ROAD_HALF + 30 + hash(t.seed) * 16);
+          const f = trackFrame(state, clamp(t.s, 0, state.raceLength), off / LANE_M);
+          const hgt = 0.8 + hash(t.seed + 1) * 0.55;
+          dummy.position.set(f.x, f.y + 7.5 * hgt, f.z); dummy.rotation.set(0, -f.h, 0);
+          dummy.scale.set(1, hgt, 1); dummy.updateMatrix(); blocks.setMatrixAt(i, dummy.matrix);
+          blocks.setColorAt(i, new THREE.Color(wallColsB[i % wallColsB.length]));
+          dummy.position.y = f.y + 15 * hgt + 1.6; dummy.rotation.set(0, -f.h + Math.PI / 4, 0);
+          dummy.scale.set(1, 1, 1); dummy.updateMatrix(); roofsB.setMatrixAt(i, dummy.matrix);
+        });
+        blocks.frustumCulled = roofsB.frustumCulled = false;
+        blocks.castShadow = preset().shadow > 0;
+        scene.add(blocks); scene.add(roofsB);
+      }
+      // avenida arborizada: fileira de árvores na calçada esquerda
+      const treeSpots = [];
+      for (let sAt = 24; sAt < state.raceLength; sAt += 26)
+        if (hash(sAt) < 0.9 * preset().detail) treeSpots.push(sAt);
+      if (treeSpots.length) {
+        const trunks = new THREE.InstancedMesh(cyl(0.16, 0.24, 3.4, 6),
+          new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 1 }), treeSpots.length);
+        const canopies = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(2.1, 1),
+          new THREE.MeshStandardMaterial({ color: 0x4d7050, roughness: 1 }), treeSpots.length);
+        treeSpots.forEach((sAt, i) => {
+          const f = trackFrame(state, clamp(sAt, 0, state.raceLength), -(ROAD_HALF + 6.2) / LANE_M);
+          dummy.rotation.set(0, hash(sAt) * 3, 0); dummy.scale.set(1, 1, 1);
+          dummy.position.set(f.x, f.y + 1.7, f.z); dummy.updateMatrix(); trunks.setMatrixAt(i, dummy.matrix);
+          const sc = 0.85 + hash(sAt + 9) * 0.45;
+          dummy.position.y = f.y + 4.6; dummy.scale.set(sc, sc * 0.9, sc); dummy.updateMatrix();
+          canopies.setMatrixAt(i, dummy.matrix);
+        });
+        trunks.frustumCulled = canopies.frustumCulled = false;
+        canopies.castShadow = preset().shadow > 0;
+        scene.add(trunks); scene.add(canopies);
       }
       const plazaMat = new THREE.MeshStandardMaterial({ color: 0xb8a888, roughness: 0.95 });
       for (let sAt = 210; sAt < state.raceLength; sAt += 420) {
@@ -2159,6 +2366,6 @@
     resize: applySize,
     get supported() { return supported; },
     LANE_M, ROAD_HALF, elevAt, CAR_SHAPES, cameraBackDist: CAMERA_BACK,
-    decorClearance: { building: 3.4, sign: 4.6, tree: 4.4, lamp: 2.35, trafficLight: 2.6, chevron: 3.1, grandstand: 11.5, billboard: 7.4, viaductPillar: 3.6, hedge: 3.57, bench: 2.77, awning: 4.3, farBuilding: 36, lighthouse: 17.5, umbrella: 9.1, barrier: 0.9, yacht: 39.9, tunnelWall: 1.85, shrub: 3.85, plaza: 4.1, spire: 52, monument: 48, distBoard: 4.2, waterTower: 39.6, church: 34.5 },
+    decorClearance: { building: 3.4, sign: 4.6, tree: 4.4, lamp: 2.35, trafficLight: 2.6, chevron: 3.1, grandstand: 11.5, billboard: 7.4, viaductPillar: 3.6, hedge: 3.57, bench: 2.77, awning: 4.3, farBuilding: 36, lighthouse: 17.5, umbrella: 9.1, barrier: 0.9, yacht: 39.9, tunnelWall: 1.85, shrub: 3.85, plaza: 4.1, spire: 52, monument: 48, distBoard: 4.2, waterTower: 39.6, church: 34.5, basilica: 62, crane: 46, terracottaBlock: 21.5, avenueTree: 4.1, redRoofHouse: 11.5, skylineTower: 88 },
   };
 })();
