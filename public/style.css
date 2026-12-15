@@ -198,3 +198,12 @@ body.racing #game{width:100%;height:100%;aspect-ratio:auto;border:none;border-ra
   #heroCar{max-height:15vh}.heroTitle strong{font-size:clamp(28px,8vh,42px)}
   .diffBtn{padding:4px}
 }
+
+/* ===== v4.0 corrida 3D (WebGL) com overlay 2D transparente ===== */
+#gameWrap{overflow:hidden;border-radius:14px}
+#game3d{position:absolute;inset:0;width:100%;height:100%;display:none;background:#87c5ea}
+body.racing3d #game3d{display:block}
+#game{position:relative;z-index:2}
+body.racing3d #game{background:transparent;border-color:transparent;pointer-events:none}
+body.racing #gameWrap{border-radius:0}
+#hud{z-index:3}#touch{z-index:4}

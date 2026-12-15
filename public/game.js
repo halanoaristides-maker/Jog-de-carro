@@ -1,5 +1,6 @@
-// Asfalto Neon Multiplayer — cliente (canvas pseudo-3D, sem build)
-// Visual original desenhado por código: cidade europeia ao entardecer, supercarros, HUD arcade.
+// Asfalto Neon Multiplayer — cliente (v4.0: corrida 3D WebGL via race3d.js,
+// com fallback canvas pseudo-3D se o WebGL/CDN falhar; sem build)
+// Visual original desenhado por código: cidade ensolarada, costa, noite neon, HUD arcade.
 const $ = id => document.getElementById(id);
 const CARS = [
   { id: 'vetor',   name: 'Vetor Hatch',    price: 0,     top: 235, accel: 62 },
@@ -14,7 +15,7 @@ const CARS = [
 const COLORS = ['#ff2e88','#00e5ff','#ffd54a','#7c4dff','#00e676','#ff5722','#ffffff','#111111','#2979ff','#e040fb','#76ff03'];
 const PRIZES = [800, 600, 450, 350, 250, 180, 120, 80];
 const MAPS = [
-  { id: 'cidade', name: 'Cidade Europeia ao Entardecer', icon: '🌆🏛️', desc: 'Prédios clássicos, letreiros neon, paralelepípedo e pôr do sol.' },
+  { id: 'cidade', name: 'Cidade Ensolarada', icon: '🌆🏛️', desc: 'Avenida larga de dia: prédios, palmeiras, semáforos, viadutos e asfalto brilhando.' },
   { id: 'costa', name: 'Costa Ensolarada', icon: '🏖️🌴', desc: 'Dia de sol, mar azul, praia, palmeiras, montanhas e ponte.' },
   { id: 'neon', name: 'Noite Neon', icon: '🌃💜', desc: 'Cidade à noite: lua, estrelas, letreiros acesos e asfalto brilhando em ciano e rosa.' },
 ];
@@ -252,6 +253,7 @@ const isCoarse = () => matchMedia('(pointer:coarse)').matches;
 // escala 0.85) pra largar fluida; se sobrar fps ela sobe, se travar cai rápido.
 let perfScale = isCoarse() ? 0.85 : 1, frameEmaMs = 16, frameCount = 0, goodFrames = 0;
 function resize() {
+  if (window.Race3D && Race3D.supported) Race3D.resize();
   const cap = isCoarse() ? 1.25 : 2;
   const dpr = Math.min(cap, devicePixelRatio || 1) * perfScale;
   const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
@@ -274,6 +276,7 @@ async function enterRaceMode() {
 }
 function exitRaceMode() {
   document.body.classList.remove('racing');
+  document.body.classList.remove('racing3d');
   if (!matchMedia('(pointer:coarse)').matches) { // desktop: sai da tela cheia; celular: menu continua horizontal em tela cheia
     try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {}
     if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
@@ -299,7 +302,9 @@ for (const [id, k] of [['btnLeft','left'],['btnRight','right'],['btnBrake','brak
 
 let racing = false, countdownOn = false, brakingNow = false, soloMode = false, offlineMode = false;
 let bots = [], obstacles = [], nitroPickups = [], jumpT = 0, crashCooldownUntil = 0;
-const me = { progress: 0, speed: 0, lane: 0, nitro: 50, tilt: 0, steerVel: 0 };
+let sparkBurst3d = null; // impacto recente pro renderizador 3D soltar faíscas no ponto certo
+const LANE_MAX = 2.2;    // pista larga (v4.0): 5 faixas, lane vai de -2.2 a 2.2
+const me = { progress: 0, speed: 0, lane: 0, nitro: 50, tilt: 0, steerVel: 0, latVel: 0, yaw: 0, yawVel: 0 };
 let traffic = [], lastT = 0, sendTimer = 0, finishedSent = false;
 let raceStartAt = 0, raceElapsed = 0, shake = 0, fovKick = 0;
 let countdownStartAt = 0, countdownTotal = 3, lastPlace = 1, lastPopupAt = 0, lastFireworkAt = 0, coolShown = false, wasDrifting = false;
@@ -369,10 +374,10 @@ function buildTrackItems() {
   const rnd = seededRng(seedBase + raceLength);
   obstacles = []; nitroPickups = [];
   for (let at = 380; at < raceLength - 260; at += 165 + rnd() * 115) {
-    obstacles.push({ at: Math.round(at), lane: (rnd() * 2 - 1) * 0.95, type: OBSTACLE_TYPES[Math.floor(rnd() * OBSTACLE_TYPES.length)], hit: false, seed: Math.floor(rnd() * 997) });
+    obstacles.push({ at: Math.round(at), lane: (rnd() * 2 - 1) * 1.75, type: OBSTACLE_TYPES[Math.floor(rnd() * OBSTACLE_TYPES.length)], hit: false, seed: Math.floor(rnd() * 997) });
   }
   for (let at = 300; at < raceLength - 180; at += 230 + rnd() * 150) {
-    nitroPickups.push({ at: Math.round(at), lane: (rnd() * 2 - 1) * 1.0, taken: false, seed: Math.floor(rnd() * 997) });
+    nitroPickups.push({ at: Math.round(at), lane: (rnd() * 2 - 1) * 1.85, taken: false, seed: Math.floor(rnd() * 997) });
   }
 }
 
@@ -1026,14 +1031,14 @@ $('portraitOk').onclick = () => document.body.classList.add('portrait-ok');
 // ---------- corrida ----------
 function startCountdown(sec) {
   $('results').classList.add('hidden'); $('hud').classList.remove('hidden'); $('touch').classList.remove('hidden');
-  me.progress = 0; me.speed = 0; me.lane = 0; me.nitro = 50; me.tilt = 0; me.steerVel = 0;
+  me.progress = 0; me.speed = 0; me.lane = 0; me.nitro = 50; me.tilt = 0; me.steerVel = 0; me.latVel = 0; me.yaw = 0; me.yawVel = 0; sparkBurst3d = null;
   finishedSent = false; rivals.clear();
   if (offlineMode) for (const b of bots) rivals.set(b.id, b);
   buildTrackItems(); jumpT = 0;
   particles.length = 0; raceElapsed = 0; shake = 0;
   traffic = Array.from({ length: offlineMode ? 14 : 26 }, (_, i) => ({
     at: 250 + i * 155 + Math.random() * 80,
-    lane: (Math.random() * 2 - 1) * 1.1,
+    lane: (Math.random() * 2 - 1) * 1.8, latVel: 0, yaw: 0, yawVel: 0,
     color: COLORS[(i * 3 + 1) % COLORS.length],
     variant: i % 8,
     speed: 70 + Math.random() * 50,
@@ -1099,8 +1104,8 @@ function startOffline() {
     return {
       id: 'bot' + i, name, car: car.id, variant: carIdx,
       color: COLORS[(i * 2 + 1) % COLORS.length],
-      progress: 14 + i * 11, speed: 0, lane: (i % 2 ? 0.55 : -0.55) * (1 - i * 0.06),
-      targetLane: (i % 2 ? 0.5 : -0.5), laneTimer: 1 + i * 0.7,
+      progress: 12 + i * 10, speed: 0, lane: (i % 2 ? 1 : -1) * (0.85 + (Math.floor(i / 2) % 2) * 0.85),
+      targetLane: (i % 2 ? 0.85 : -0.85), laneTimer: 1 + i * 0.7, latVel: 0, yaw: 0, yawVel: 0,
       skill: (0.94 + hash(i * 31 + 7) * 0.10) * diff.top,
       accelK: (0.92 + hash(i * 17 + 3) * 0.16) * diff.accel,
       topSpeed: car.top, accel: car.accel, nitro: 40 + hash(i * 13) * 50,
@@ -1128,33 +1133,79 @@ function updateBots(dt) {
     else b.speed = Math.max(targetTop, b.speed - 115 * dt);
     // escolha de faixa: troca de tempos em tempos, desvia de obstáculos/trânsito/jogador
     b.laneTimer -= dt;
-    if (b.laneTimer <= 0) { b.laneTimer = 1.6 + Math.random() * 2.6; b.targetLane = (Math.random() * 2 - 1) * 0.95; }
+    if (b.laneTimer <= 0) { b.laneTimer = 1.6 + Math.random() * 2.6; b.targetLane = (Math.random() * 2 - 1) * 1.85; }
     for (const o of obstacles) {
       const d = o.at - b.progress;
-      if (d > 0 && d < 85 && Math.abs(o.lane - b.lane) < 0.55 && o.type !== 'ramp') b.targetLane = clamp(o.lane + (b.lane >= o.lane ? 0.85 : -0.85), -1.15, 1.15);
+      if (d > 0 && d < 85 && Math.abs(o.lane - b.lane) < 0.55 && o.type !== 'ramp') b.targetLane = clamp(o.lane + (b.lane >= o.lane ? 0.9 : -0.9), -2.0, 2.0);
     }
     for (const tr of traffic) {
       const d = tr.at - b.progress;
-      if (d > 0 && d < 60 && Math.abs(tr.lane - b.lane) < 0.5) b.targetLane = clamp(tr.lane + (b.lane >= tr.lane ? 0.8 : -0.8), -1.15, 1.15);
+      if (d > 0 && d < 60 && Math.abs(tr.lane - b.lane) < 0.5) b.targetLane = clamp(tr.lane + (b.lane >= tr.lane ? 0.9 : -0.9), -2.0, 2.0);
     }
     const dp = me.progress - b.progress;
-    if (dp > 0 && dp < 45 && Math.abs(me.lane - b.lane) < 0.5) b.targetLane = clamp(me.lane + (b.lane >= me.lane ? 0.85 : -0.85), -1.2, 1.2);
+    if (dp > 0 && dp < 45 && Math.abs(me.lane - b.lane) < 0.5) b.targetLane = clamp(me.lane + (b.lane >= me.lane ? 0.9 : -0.9), -2.0, 2.0);
     for (const o of bots) {
       if (o === b) continue;
       const d = o.progress - b.progress;
-      if (d > 0 && d < 26 && Math.abs(o.lane - b.lane) < 0.48) { b.targetLane = clamp(o.lane + (b.lane >= o.lane ? 0.8 : -0.8), -1.2, 1.2); b.speed = Math.min(b.speed, o.speed + 18); }
+      if (d > 0 && d < 26 && Math.abs(o.lane - b.lane) < 0.48) { b.targetLane = clamp(o.lane + (b.lane >= o.lane ? 0.9 : -0.9), -2.0, 2.0); b.speed = Math.min(b.speed, o.speed + 18); }
     }
     const prevLane = b.lane;
-    b.lane += clamp(b.targetLane - b.lane, -dt * 1.5, dt * 1.5);
-    b.lane = clamp(b.lane - curvatureAt(b.progress) * Math.pow(b.speed / 3.6, 2) * 0.011 * dt, -1.35, 1.35);
+    b.lane += clamp(b.targetLane - b.lane, -dt * 1.7, dt * 1.7);
+    b.lane = clamp(b.lane - curvatureAt(b.progress) * Math.pow(b.speed / 3.6, 2) * 0.011 * dt, -2.05, 2.05);
+    // impulso lateral de batidas + giro da carroceria (mola amortecida)
+    b.lane = clamp(b.lane + (b.latVel || 0) * dt, -2.1, 2.1);
+    b.latVel = (b.latVel || 0) * Math.pow(0.015, dt);
+    b.yawVel = (b.yawVel || 0) + ((0 - (b.yaw || 0)) * 22 - (b.yawVel || 0) * 6.5) * dt;
+    b.yaw = clamp((b.yaw || 0) + b.yawVel * dt, -0.6, 0.6);
     b._tilt = lerp(b._tilt || 0, clamp((b.lane - prevLane) * 2.4, -0.08, 0.08), 0.18);
     b.progress += b.speed / 3.6 * dt;
     // bot coleta nitro da pista
-    for (const pk of nitroPickups) if (!pk.taken && Math.abs(pk.at - b.progress) < 7 && Math.abs(pk.lane - b.lane) < 0.45) { pk.taken = true; b.nitro = Math.min(100, b.nitro + 40); }
+    for (const pk of nitroPickups) if (!pk.taken && Math.abs(pk.at - b.progress) < 7 && Math.abs(pk.lane - b.lane) < 0.55) { pk.taken = true; b.nitro = Math.min(100, b.nitro + 40); }
     if (b.progress >= raceLength && !b.finished) {
       b.finished = true; b.finishMs = raceElapsed;
       b.place = 1 + bots.filter(x => x.finished && x !== b).length + (me.progress >= raceLength ? 1 : 0);
       spawnPopup(`${b.name} chegou!`, '#ffb74d');
+    }
+  }
+  // impactos entre bots (e com trânsito/obstáculos): separação posicional,
+  // troca de momento e giro — ninguém atravessa ninguém.
+  const botHit = (a, b, bMovable) => {
+    const dLong = b.progress - a.progress, dLane = b.lane - a.lane;
+    if (Math.abs(dLong) >= 4.6 || Math.abs(dLane) >= 0.5) return;
+    const side = dLane >= 0 ? 1 : -1;
+    const penLane = 0.5 - Math.abs(dLane), penLong = 4.6 - Math.abs(dLong);
+    if (penLane < penLong) {
+      a.lane -= side * penLane * 0.55;
+      if (bMovable) b.lane += side * penLane * 0.45;
+    } else if (dLong > 0) a.progress -= penLong * 0.5;
+    const rel = (a.speed - b.speed) / 3.6; // m/s de aproximação
+    if (dLong > -1 && rel > 0.5) {
+      a.speed -= rel * 3.6 * 0.6;
+      if (bMovable) b.speed += rel * 3.6 * 0.36;
+    }
+    const imp = side * clamp(0.5 + Math.abs(rel) * 0.14, 0.5, 2.1);
+    a.latVel = (a.latVel || 0) - imp;
+    a.yawVel = (a.yawVel || 0) - side * clamp(0.2 + Math.abs(rel) * 0.05, 0.2, 0.9);
+    if (bMovable) {
+      b.latVel = (b.latVel || 0) + imp * 0.8;
+      b.yawVel = (b.yawVel || 0) + side * clamp(0.2 + Math.abs(rel) * 0.05, 0.2, 0.9);
+      b.targetLane = clamp(b.lane + side * 0.5, -2.0, 2.0);
+    }
+    a.targetLane = clamp(a.lane - side * 0.5, -2.0, 2.0);
+  };
+  for (let i = 0; i < bots.length; i++) {
+    const a = bots[i];
+    if (a.finished) continue;
+    for (let j = i + 1; j < bots.length; j++) if (!bots[j].finished) botHit(a, bots[j], true);
+    for (const tr of traffic) botHit(a, { progress: tr.at, lane: tr.lane, speed: tr.speed }, false);
+    for (const o of obstacles) {
+      if (o.hit || o.type === 'ramp') continue;
+      if (Math.abs(o.at - a.progress) < 3.4 && Math.abs(o.lane - a.lane) < 0.5) {
+        o.hit = true;
+        a.speed *= o.type === 'cone' ? 0.86 : 0.62;
+        a.latVel = (a.latVel || 0) + (a.lane >= o.lane ? 1 : -1) * 1.1;
+        a.yawVel = (a.yawVel || 0) + (a.lane >= o.lane ? 1 : -1) * 0.5;
+      }
     }
   }
 }
@@ -1267,45 +1318,106 @@ function loop(t) {
     if (braking) me.speed = Math.max(0, me.speed - 150 * dt);
     else me.speed = Math.min(top, me.speed + car.accel * dt * (1 - me.speed / (top * 1.25)));
     const steer = (keys['arrowleft'] || keys['a'] || touch.left ? -1 : 0) + (keys['arrowright'] || keys['d'] || touch.right ? 1 : 0);
-    const prevLane = me.lane;
-    me.lane = clamp(me.lane + steer * dt * (1.6 + me.speed / 160), -1.45, 1.45);
-    me.steerVel = lerp(me.steerVel, dt > 0 ? (me.lane - prevLane) / dt : 0, 0.35);
-    // força centrífuga: na reta nada empurra; na curva o carro é jogado pra fora
+    // direção com velocidade lateral (latVel): responde rápido, mas batida e
+    // força centrífuga empurram de verdade e o carro desliza/giro (yaw).
+    const steerAuthority = clamp(me.speed / 55, 0, 1) * (1.55 + me.speed / 165);
+    me.latVel = lerp(me.latVel, steer * steerAuthority, 1 - Math.pow(0.0018, dt));
     const curvNow = curvatureAt(me.progress);
-    if (curvNow) me.lane = clamp(me.lane - curvNow * Math.pow(me.speed / 3.6, 2) * 0.016 * dt, -1.45, 1.45);
+    if (curvNow) me.latVel -= curvNow * Math.pow(me.speed / 3.6, 2) * 0.016 * dt * 8;
+    me.lane += me.latVel * dt;
+    if (Math.abs(me.lane) > LANE_MAX) { // muro lateral: raspa, faísca e volta
+      const side = Math.sign(me.lane);
+      me.lane = side * LANE_MAX;
+      if (Math.sign(me.latVel) === side) {
+        if (me.speed > 70 && Math.abs(me.latVel) > 0.7) {
+          shake = Math.min(1, shake + 0.35);
+          sparkBurst3d = { lane: side * 0.55, strength: 0.45 };
+          burstSparks(W / 2 + side * W * 0.13, H * 0.86, 12);
+          me.speed *= 0.94;
+          if (performance.now() > crashCooldownUntil) { crashCooldownUntil = performance.now() + 900; sfxCrash(); }
+        }
+        me.latVel *= -0.38;
+        me.yawVel -= side * 0.55;
+      }
+    }
+    me.steerVel = lerp(me.steerVel, me.latVel, 0.4);
+    // giro da carroceria: mola amortecida puxando pro rumo, impactos torcem
+    const targetYaw = clamp(me.latVel * 0.05 + steer * 0.028, -0.16, 0.16);
+    me.yawVel += ((targetYaw - me.yaw) * 26 - me.yawVel * 7) * dt;
+    me.yaw = clamp(me.yaw + me.yawVel * dt, -0.6, 0.6);
     me.progress += me.speed / 3.6 * dt;
     if (offlineMode) updateBots(dt);
     if (jumpT > 0) jumpT = Math.max(0, jumpT - dt);
-    // batidas carro-carro: bots, rivais online e trânsito empurram e freiam
-    const hitCar = (otherLane, otherSpeed, other) => {
-      const dir = me.lane >= otherLane ? 1 : -1;
-      me.lane = clamp(me.lane + dir * dt * 3.2, -1.45, 1.45);
-      me.steerVel += dir * 0.9;
-      if (me.speed > otherSpeed + 12) {
-        me.speed = Math.max(otherSpeed * 0.92, me.speed * 0.78);
-        shake = Math.min(1, shake + 0.6);
-        burstSparks(W / 2 + (otherLane - me.lane) * W * 0.13, H * 0.84, 16);
-        if (performance.now() > crashCooldownUntil) { crashCooldownUntil = performance.now() + 900; sfxCrash(); spawnPopup('BATIDA! 💥', '#ff5252'); }
-        if (other && offlineMode) { other.speed *= 0.82; other.lane = clamp(other.lane - dir * 0.22, -1.35, 1.35); other.targetLane = other.lane; }
+
+    // ----- física de impacto carro-carro (v4.0) -----
+    // Caixas de 4,6 m x 0,5 lane: separação posicional (não atravessa),
+    // transferência de momento proporcional à velocidade relativa e ao
+    // ângulo, impulso lateral e giro nos dois carros, faíscas no ponto.
+    const resolveHit = (other, movable, mass) => {
+      const dLong = other.progress - me.progress, dLane = other.lane - me.lane;
+      if (Math.abs(dLong) >= 4.6 || Math.abs(dLane) >= 0.5) return false;
+      const side = dLane >= 0 ? 1 : -1;
+      const penLane = 0.5 - Math.abs(dLane), penLong = 4.6 - Math.abs(dLong);
+      if (penLane < penLong) {
+        me.lane = clamp(me.lane - side * penLane * (movable ? 0.55 : 1), -LANE_MAX, LANE_MAX);
+        if (movable) other.lane = clamp(other.lane + side * penLane * 0.45, -2.1, 2.1);
+      } else if (dLong > 0) me.progress -= penLong * 0.55;
+      else if (movable) other.progress += penLong * 0.4;
+      const rel = (me.speed - (other.speed || 0)) / 3.6; // m/s de aproximação
+      let impact = 0;
+      if (dLong > -1 && rel > 0.4) { // bati na traseira/lateral dele
+        impact = rel;
+        me.speed = Math.max(0, me.speed - rel * 3.6 * (movable ? 0.62 : 0.86));
+        if (movable) other.speed += rel * 3.6 * 0.38 / (mass || 1);
+      } else if (dLong <= -1 && rel < -0.4) { // ele bateu em mim por trás
+        impact = -rel;
+        me.speed += impact * 3.6 * 0.26;
+        if (movable) other.speed = Math.max(0, other.speed - impact * 3.6 * 0.52);
       }
+      const latImp = side * clamp(0.55 + Math.abs(rel) * 0.15, 0.55, 2.4);
+      me.latVel -= latImp;
+      me.yawVel -= side * clamp(0.25 + Math.abs(rel) * 0.055, 0.25, 1.15);
+      if (movable) {
+        other.latVel = (other.latVel || 0) + latImp * 0.85 / (mass || 1);
+        other.yawVel = (other.yawVel || 0) + side * clamp(0.25 + Math.abs(rel) * 0.055, 0.25, 1.0);
+        if (other.targetLane !== undefined) other.targetLane = clamp(other.lane + side * 0.5, -2.0, 2.0);
+      } else if (other._yawVel !== undefined || offlineMode === false) {
+        other._yawVel = (other._yawVel || 0) + side * 0.6; // rival online: giro só visual local
+      }
+      if (impact > 1.2 || penLong > 1.2) {
+        shake = Math.min(1, shake + clamp(impact / 16, 0.25, 0.9));
+        sparkBurst3d = { lane: dLane * 0.6, strength: clamp(impact / 20, 0.2, 1) };
+        burstSparks(W / 2 + dLane * W * 0.13, H * 0.84, 18);
+        if (performance.now() > crashCooldownUntil) {
+          crashCooldownUntil = performance.now() + 900; sfxCrash();
+          if (impact > 4) spawnPopup('BATIDA! 💥', '#ff5252');
+        }
+      }
+      return true;
     };
     if (jumpT <= 0) for (const r of rivals.values()) {
-      const d = r.progress - me.progress;
-      if (Math.abs(d) < 7.5 && Math.abs(r.lane - me.lane) < 0.44) hitCar(r.lane, r.speed || 0, r);
+      // giro visual do rival online decai com mola
+      r._yawVel = (r._yawVel || 0) + ((0 - (r._yaw || 0)) * 22 - (r._yawVel || 0) * 6.5) * dt;
+      r._yaw = clamp((r._yaw || 0) + r._yawVel * dt, -0.6, 0.6);
+      resolveHit(r, offlineMode, 1); // offline: bots são objetos físicos; online: rival é parede local
     }
     // obstáculos e nitro na pista
+    const OBS_HALF = { cone: 0.20, barrel: 0.26, crate: 0.34, barrier: 0.58, ramp: 0.58 };
     for (const o of obstacles) {
       const d = o.at - me.progress;
       if (o.hit || d < -10 || d > 12) continue;
-      if (Math.abs(d) < 7 && Math.abs(o.lane - me.lane) < 0.46) {
+      if (Math.abs(d) < 3.6 && Math.abs(o.lane - me.lane) < (OBS_HALF[o.type] || 0.3) + 0.25) {
         o.hit = true;
         if (o.type === 'ramp') {
           if (me.speed > 90) { jumpT = 0.85; me.nitro = Math.min(100, me.nitro + 12); spawnPopup('VOOU! 🛫 +NITRO', '#00e5ff'); }
         } else if (jumpT <= 0) {
-          const hard = o.type === 'cone' ? 0.82 : o.type === 'crate' ? 0.55 : 0.62;
+          const side = me.lane >= o.lane ? 1 : -1;
+          const hard = o.type === 'cone' ? 0.84 : o.type === 'crate' ? 0.55 : 0.62;
           me.speed *= hard;
-          me.lane = clamp(me.lane + (me.lane >= o.lane ? 0.30 : -0.30), -1.45, 1.45);
+          me.latVel += side * (o.type === 'cone' ? 0.7 : 1.6);
+          me.yawVel += side * (o.type === 'cone' ? 0.3 : 0.8);
           shake = Math.min(1, shake + (o.type === 'cone' ? 0.25 : 0.65));
+          sparkBurst3d = { lane: (o.lane - me.lane) * 0.6, strength: o.type === 'cone' ? 0.3 : 0.8 };
           burstSparks(W / 2 + (o.lane - me.lane) * W * 0.12, H * 0.86, o.type === 'cone' ? 6 : 18);
           if (performance.now() > crashCooldownUntil) { crashCooldownUntil = performance.now() + 900; sfxCrash(); }
           spawnPopup(o.type === 'cone' ? 'CONE! 🟠' : 'OBSTÁCULO! 💥', '#ffb74d');
@@ -1315,7 +1427,7 @@ function loop(t) {
     for (const pk of nitroPickups) {
       if (pk.taken) continue;
       const d = pk.at - me.progress;
-      if (Math.abs(d) < 8 && Math.abs(pk.lane - me.lane) < 0.48) {
+      if (Math.abs(d) < 8 && Math.abs(pk.lane - me.lane) < 0.55) {
         pk.taken = true; me.nitro = Math.min(100, me.nitro + 38);
         spawnParticle({ type: 'ring', x: W / 2, y: H * 0.80, vx: 0, vy: -50, life: 0.45, t: 0, size: W * 0.055 });
         spawnPopup('+NITRO 🔵', '#00e5ff'); sfxCoin();
@@ -1323,21 +1435,26 @@ function loop(t) {
     }
     // colisão / quase-batida com trânsito
     for (const tr of traffic) {
+      tr.lane = clamp(tr.lane + (tr.latVel || 0) * dt, -2.05, 2.05);
+      tr.latVel = (tr.latVel || 0) * Math.pow(0.015, dt);
+      tr.yawVel = (tr.yawVel || 0) + ((0 - (tr.yaw || 0)) * 22 - (tr.yawVel || 0) * 6.5) * dt;
+      tr.yaw = clamp((tr.yaw || 0) + tr.yawVel * dt, -0.6, 0.6);
       const d = tr.at - me.progress;
-      if (jumpT <= 0 && Math.abs(d) < 8 && Math.abs(tr.lane - me.lane) < 0.42) {
-        hitCar(tr.lane, tr.speed, null);
-        me.speed = Math.min(me.speed, Math.max(tr.speed, me.speed * 0.9));
-      }
+      if (jumpT <= 0) resolveHit({ get progress() { return tr.at; }, set progress(v) { tr.at = v; },
+        get lane() { return tr.lane; }, set lane(v) { tr.lane = v; },
+        get speed() { return tr.speed; }, set speed(v) { tr.speed = v; },
+        get latVel() { return tr.latVel; }, set latVel(v) { tr.latVel = v; },
+        get yawVel() { return tr.yawVel; }, set yawVel(v) { tr.yawVel = v; } }, true, 1.45);
       if (!tr.passed && d < 0 && d > -14) {
         tr.passed = true;
-        if (Math.abs(tr.lane - me.lane) < 0.85 && me.speed > 130) { // raspou: bônus de nitro + faíscas
+        if (Math.abs(tr.lane - me.lane) < 0.95 && me.speed > 130) { // raspou: bônus de nitro + faíscas
           me.nitro = Math.min(100, me.nitro + 7);
           burstSparks(W / 2 + Math.sign(tr.lane - me.lane || 1) * W * 0.10, H * 0.86, 10);
           spawnParticle({ type: 'ring', x: W / 2, y: H * 0.80, vx: 0, vy: -40, life: 0.45, t: 0, size: W * 0.06 });
           spawnPopup('QUASE! +NITRO', '#00e5ff');
         }
       }
-      if (d < -30) { tr.at = me.progress + 900 + Math.random() * 600; tr.lane = (Math.random() * 2 - 1) * 1.1; tr.passed = false; }
+      if (d < -30) { tr.at = me.progress + 900 + Math.random() * 600; tr.lane = (Math.random() * 2 - 1) * 1.8; tr.passed = false; }
     }
     // partículas do meu carro: fumaça (drift/freio), poeira, chamas de nitro
     const carW = W * 0.245, carY = H * 0.985;
@@ -1361,7 +1478,7 @@ function loop(t) {
     const placeNow = myPlace();
     if (placeNow < lastPlace && raceElapsed > 2500) spawnPopup(placeNow === 1 ? 'LÍDER! 👑' : 'ULTRAPASSOU!', '#76ff03');
     lastPlace = placeNow;
-    if (Math.abs(me.lane) > 1.28 && me.speed > 80 && Math.random() < 0.22) { // acostamento: poeira
+    if (Math.abs(me.lane) > 2.02 && me.speed > 80 && Math.random() < 0.22) { // acostamento: poeira
       spawnParticle({ type: 'dust', x: W / 2 + (Math.random() * 2 - 1) * carW * 0.42, y: carY,
         vx: (Math.random() * 2 - 1) * 60, vy: -30 - Math.random() * 60,
         life: 0.5 + Math.random() * 0.4, t: 0, size: 8 + Math.random() * 14 });
@@ -1746,11 +1863,120 @@ function pushDrawable(kind, dist, extra) {
   if (extra) Object.assign(d, extra);
   drawables.push(d);
 }
+
+// Overlay 2D sobre a cena 3D: só efeitos de tela (o mundo é do race3d.js).
+function drawOverlayFx(usingNitro) {
+  const W = canvas.width, H = canvas.height;
+  if (!W || !H) return;
+  ctx.clearRect(0, 0, W, H);
+  for (const p of particles) {
+    const k = 1 - p.t / p.life;
+    if (p.type === 'spark') {
+      ctx.strokeStyle = `rgba(255,${170 + Math.floor(70 * k)},40,${k})`;
+      ctx.lineWidth = p.size;
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 0.03, p.y - p.vy * 0.03); ctx.stroke();
+    } else if (p.type === 'ring') {
+      const kk = p.t / p.life;
+      ctx.strokeStyle = `rgba(0,229,255,${0.8 * (1 - kk)})`;
+      ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.ellipse(p.x, p.y, p.size * (1 + kk * 2.6), p.size * (0.5 + kk * 1.2), 0, 0, 7); ctx.stroke();
+    }
+  }
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  for (const p of particles) {
+    if (p.type !== 'firework') continue;
+    const k = 1 - p.t / p.life;
+    ctx.strokeStyle = p.color; ctx.globalAlpha = k; ctx.lineWidth = p.size;
+    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 0.045, p.y - p.vy * 0.045); ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.size * 0.55, 0, 7); ctx.fill();
+  }
+  for (const p of particles) {
+    if (p.type !== 'confetti') continue;
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+    ctx.globalAlpha = clamp(1 - p.t / p.life, 0, 1);
+    ctx.fillStyle = p.color; ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+    ctx.restore();
+  }
+  ctx.restore(); ctx.globalAlpha = 1;
+  // linhas de velocidade + vinheta
+  const rush = clamp((me.speed - 215) / 140, 0, 1) * 0.7 + fovKick * 0.55;
+  if (rush > 0.03) {
+    ctx.strokeStyle = `rgba(255,255,255,${0.20 * rush})`;
+    ctx.lineWidth = Math.max(1.5, H * 0.003);
+    for (let i = 0; i < 16; i++) {
+      const ang = hash(i * 31 + Math.floor(performance.now() / 70)) * Math.PI * 2;
+      const r0 = H * (0.42 + hash(i * 7) * 0.35), len = H * (0.06 + hash(i * 13) * 0.13) * rush;
+      const x0 = W / 2 + Math.cos(ang) * r0 * 1.7, y0 = H * 0.52 + Math.sin(ang) * r0;
+      ctx.beginPath(); ctx.moveTo(x0, y0);
+      ctx.lineTo(x0 + Math.cos(ang) * len * 1.7, y0 + Math.sin(ang) * len); ctx.stroke();
+    }
+  }
+  ctx.fillStyle = cachedGrad(`vig|${W}|${H}|${Math.round(fovKick * 5)}`, () => {
+    const g2 = ctx.createRadialGradient(W / 2, H * 0.52, H * 0.42, W / 2, H * 0.52, H * 0.95);
+    g2.addColorStop(0, 'rgba(0,0,0,0)');
+    g2.addColorStop(1, `rgba(8,10,26,${0.20 + Math.round(fovKick * 5) / 5 * 0.15})`);
+    return g2;
+  });
+  ctx.fillRect(0, 0, W, H);
+  if (usingNitro) {
+    ctx.fillStyle = cachedGrad(`fringe|${W}`, () => { const g2 = ctx.createLinearGradient(0, 0, W, 0);
+      g2.addColorStop(0, 'rgba(0,229,255,.18)'); g2.addColorStop(0.12, 'rgba(0,229,255,0)');
+      g2.addColorStop(0.88, 'rgba(255,46,136,0)'); g2.addColorStop(1, 'rgba(255,46,136,.18)'); return g2; });
+    ctx.fillRect(0, 0, W, H);
+  }
+  for (const pop of popups) {
+    const k = pop.t / pop.life;
+    const scale = k < 0.18 ? 0.4 + (k / 0.18) * 0.85 : 1.25 - (k - 0.18) * 0.28;
+    ctx.save();
+    ctx.translate(W * 0.70, H * (0.30 - k * 0.05));
+    ctx.rotate(pop.rot); ctx.scale(scale, scale);
+    ctx.globalAlpha = k > 0.75 ? 1 - (k - 0.75) / 0.25 : 1;
+    ctx.font = `900 italic ${H * 0.062}px system-ui`;
+    ctx.textAlign = 'center';
+    ctx.lineWidth = H * 0.010; ctx.strokeStyle = 'rgba(10,8,30,.85)';
+    ctx.strokeText(pop.text, 0, 0);
+    ctx.fillStyle = pop.color;
+    ctx.fillText(pop.text, 0, 0);
+    ctx.restore();
+  }
+  if (countdownOn) {
+    const k = clamp((performance.now() - countdownStartAt) / (countdownTotal * 1000), 0, 1);
+    const label = k < 0.45 ? 'BEM-VINDO' : offlineMode ? 'OFFLINE · 7 BOTS' : (roomCode ? `SALA ${roomCode}` : 'ASFALTO NEON');
+    const fade = k < 0.45 ? clamp(k / 0.12, 0, 1) * clamp((0.45 - k) / 0.08, 0, 1)
+                          : clamp((k - 0.45) / 0.10, 0, 1) * clamp((1 - k) / 0.12, 0, 1);
+    ctx.save();
+    ctx.globalAlpha = 0.88 * fade;
+    ctx.translate(W / 2, H * 0.80);
+    ctx.transform(1, 0, 0, 0.34, 0, 0);
+    ctx.font = `900 italic ${H * 0.16}px system-ui`;
+    ctx.textAlign = 'center';
+    ctx.lineWidth = H * 0.012; ctx.strokeStyle = 'rgba(20,16,40,.6)';
+    ctx.strokeText(label, 0, 0);
+    ctx.fillStyle = 'rgba(255,250,238,.95)';
+    ctx.fillText(label, 0, 0);
+    ctx.restore();
+  }
+}
+
 function draw(usingNitro) {
   const costa = currentMap === 'costa';
   const neon = currentMap === 'neon';
   const W = canvas.width, H = canvas.height;
   if (!W || !H) return;
+  if ((racing || countdownOn) && window.Race3D && Race3D.supported) {
+    const ok = Race3D.render({
+      map: currentMap, me, rivals: [...rivals.values()], traffic, obstacles, nitroPickups,
+      raceLength, trackPoint, curvatureAt, cars: CARS, saveCar: save.car, saveColor: save.color,
+      usingNitro: !!usingNitro, braking: brakingNow, jumpT, shake, racing,
+      countdown: countdownOn,
+      countdownK: countdownOn ? clamp((performance.now() - countdownStartAt) / (countdownTotal * 1000), 0, 1) : 1,
+      sparkBurst: sparkBurst3d,
+    });
+    sparkBurst3d = null;
+    if (ok) { document.body.classList.add('racing3d'); drawOverlayFx(usingNitro); return; }
+  }
+  document.body.classList.remove('racing3d');
   const speedK = clamp(me.speed / 320, 0, 1);
   // relevo: o horizonte sobe/desce com as colinas da pista
   const hill = Math.sin(me.progress / 520) * H * 0.030 + Math.sin(me.progress / 211 + 1.7) * H * 0.010;
@@ -1922,7 +2148,7 @@ function draw(usingNitro) {
     // FOV abre com velocidade e nitro: a pista "alarga" embaixo da câmera
     out.half = lerp(W * 0.014, W * (0.50 + fovKick * 0.045 + speedK * 0.035), p);
     const dist = VIEW * (1 - out.t);
-    out.cx = W / 2 + latAt(dist) * W * 0.0016 - me.lane * out.half * 0.60;
+    out.cx = W / 2 + latAt(dist) * W * 0.0016 - me.lane * out.half * 0.38;
     // relevo: cristas/vales deslocam o meio da pista (subidas e descidas)
     out.y = horizon + p * (H - horizon) + Math.sin(me.progress / 430 + (1 - p) * 2.6) * H * 0.10 * p * (1 - p);
     return out;
@@ -1931,7 +2157,7 @@ function draw(usingNitro) {
     const t = clamp(1 - dist / VIEW, 0, 1);
     const p = Math.pow(t, 2.35);
     geom(p, out);
-    out.x = out.cx + lane * out.half * 0.72; out.p = p; out.s = p;
+    out.x = out.cx + lane * out.half * 0.42; out.p = p; out.s = p;
     return out;
   };
 
@@ -1970,7 +2196,7 @@ function draw(usingNitro) {
     trap(a.cx - a.half * 0.985, a.cx - a.half * 0.945, b.cx - b.half * 0.985, b.cx - b.half * 0.945, 'rgba(255,255,255,.92)');
     trap(a.cx + a.half * 0.945, a.cx + a.half * 0.985, b.cx + b.half * 0.945, b.cx + b.half * 0.985, 'rgba(255,255,255,.92)');
     // divisórias de faixa (tracejadas)
-    if (segIdx % 2 === 0) for (const ln of [-0.348, 0.348])
+    if (segIdx % 2 === 0) for (const ln of [-0.6, -0.2, 0.2, 0.6])
       trap(a.cx + (ln - 0.018) * a.half, a.cx + (ln + 0.018) * a.half,
            b.cx + (ln - 0.018) * b.half, b.cx + (ln + 0.018) * b.half, 'rgba(255,255,255,.88)');
   }
@@ -2017,7 +2243,7 @@ function draw(usingNitro) {
     const dist = ((i * 37 + Math.floor(me.progress / 37) * 37) - me.progress + 370) % 340;
     const seg = Math.floor((me.progress + dist) / 37);
     const side = i % 2 ? 1 : -1;
-    const pr = project(dist, side * (0.55 + hash(seg * 3 + i) * 0.45), _pr);
+    const pr = project(dist, side * (1.2 + hash(seg * 3 + i) * 0.8), _pr);
     if (pr.p < 0.02) continue;
     const len = pr.p * H * 0.16, wid = Math.max(1.2, pr.p * W * 0.012);
     const cols = ['255,190,110', '255,46,136', '0,229,255', '255,213,74'];
@@ -2031,7 +2257,7 @@ function draw(usingNitro) {
     for (let d = 312; d > 0; d -= 24) {
       const d0 = d - (me.progress % 24), d1 = d0 - 24;
       if (d1 < -24) continue;
-      const pA = project(Math.max(0, d0), side * 1.52, _pa), pB = project(Math.max(0, d1), side * 1.52, _pb);
+      const pA = project(Math.max(0, d0), side * 2.62, _pa), pB = project(Math.max(0, d1), side * 2.62, _pb);
       const hA = pA.p * H * 0.085, hB = pB.p * H * 0.085;
       const seg = Math.floor((me.progress + d0) / 24);
       ctx.fillStyle = costa ? (seg % 2 ? '#eceff1' : '#cfd8dc') : neon ? (seg % 2 ? '#2c2a52' : '#242244') : (seg % 2 ? '#b9b4ac' : '#a49e96');
@@ -2079,11 +2305,11 @@ function draw(usingNitro) {
     if (d.kind === 'side') {
       const roll = hash(d.seg * 17 + (d.side > 0 ? 3 : 0));
       if (costa) { // palmeiras, árvores e placas da orla
-        const pr = project(Math.max(0, d.dist), d.side * 1.72, _pr);
+        const pr = project(Math.max(0, d.dist), d.side * 2.95, _pr);
         drawSideObject(roll < 0.55 ? 5 : roll < 0.8 ? 0 : 2, pr.x, pr.y, pr.p * H / 262, d.seg);
       } else if (roll < (neon ? 0.56 : 0.68)) { // prédio clássico colado na calçada
-        const pr = project(Math.max(0, d.dist), d.side * 2.05, _pr);
-        const bh = pr.p * H * 1.14, bw = bh * 320 / 460 * 1.55;
+        const pr = project(Math.max(0, d.dist), d.side * 3.70, _pr);
+        const bh = pr.p * H * 1.14, bw = bh * 320 / 460 * 1.05;
         if (bh > 3) {
           const bi = Math.floor(hash(d.seg * 23 + (d.side > 0 ? 5 : 0)) * 8);
           const img = scaledSprite(buildingSprites[bi], 'bld' + bi, bw);
@@ -2103,14 +2329,14 @@ function draw(usingNitro) {
           ctx.restore();
         }
       } else if (roll < (neon ? 0.92 : 0.86)) { // poste de luz aceso
-        const pr = project(Math.max(0, d.dist), d.side * 1.62, _pr);
+        const pr = project(Math.max(0, d.dist), d.side * 2.75, _pr);
         drawSideObject(1, pr.x, pr.y, pr.p * H / 252, d.seg);
       } else { // árvore da calçada
-        const pr = project(Math.max(0, d.dist), d.side * 1.72, _pr);
+        const pr = project(Math.max(0, d.dist), d.side * 2.95, _pr);
         drawSideObject(0, pr.x, pr.y, pr.p * H / 272, d.seg);
       }
     } else if (d.kind === 'fortress') {
-      const pr = project(Math.max(0, d.dist), d.side * 2.35, _pr);
+      const pr = project(Math.max(0, d.dist), d.side * 4.0, _pr);
       drawCastle(pr.x - pr.p * W * 0.20, pr.y, Math.max(0.03, pr.p * H / 165), costa ? 'rgba(120,144,156,.97)' : 'rgba(96,72,66,.97)');
     } else if (d.kind === 'bridge') {
       const pr = project(d.dist, 0, _pr);
@@ -2207,7 +2433,7 @@ function draw(usingNitro) {
     if (Math.abs(curvAhead) > 0.0012) { // setas só nas curvas de verdade
       const dir = Math.sign(curvAhead);
       for (let i = 0; i < 3; i++) {
-        const pr = project(105 + i * 55, -dir * 1.30, _pr);
+        const pr = project(105 + i * 55, -dir * 2.25, _pr);
         const s2 = Math.max(4, pr.p * H * 0.085);
         const pulse = 0.65 + 0.35 * Math.sin(performance.now() / 160 - i * 1.2);
         ctx.save(); // brilho sem shadowBlur (caríssimo no canvas do iPhone): halo translúcido atrás
@@ -2414,5 +2640,6 @@ function showResults(results) {
   $('hud').classList.add('hidden'); $('touch').classList.add('hidden');
   exitRaceMode();
 }
+if (window.Race3D) Race3D.init();
 resize();
 draw(false);

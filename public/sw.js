@@ -3,12 +3,13 @@
 // versão nova; o cache só entra se estiver offline). Assim ninguém fica preso
 // numa versão velha depois de uma atualização no servidor.
 // WebSocket não passa por service worker, então o multiplayer não é afetado.
-const CACHE = 'asfalto-neon-v5';
+const CACHE = 'asfalto-neon-v6';
 const APP_SHELL = [
   '/',
   '/index.html',
   '/style.css',
   '/game.js',
+  '/race3d.js',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
@@ -37,8 +38,23 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+const THREE_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
 self.addEventListener('fetch', (event) => {
   const { request } = event;
+  // Three.js (CDN): cache-first pra corrida 3D funcionar também offline
+  // depois da primeira visita; se o CDN falhar, o jogo usa o canvas 2D.
+  if (request.method === 'GET' && request.url === THREE_CDN) {
+    event.respondWith(
+      caches.match(request).then((cached) => cached || fetch(request).then((response) => {
+        if (response.status === 200) {
+          const copy = response.clone();
+          caches.open(CACHE).then((cache) => cache.put(request, copy));
+        }
+        return response;
+      }))
+    );
+    return;
+  }
   // Só GET do mesmo domínio; o resto (e o WebSocket) segue direto pra rede.
   if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
 
