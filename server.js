@@ -48,7 +48,7 @@ let nextId = 1;
 
 const RACE_LENGTH = 4200; // metros
 const MAPS = ['cidade', 'costa', 'neon']; // mapas jogáveis (cliente antigo ignora o campo)
-const MAP_NAMES = { cidade: 'Cidade Europeia ao Entardecer', costa: 'Costa Ensolarada', neon: 'Noite Neon' };
+const MAP_NAMES = { cidade: 'Cidade Ensolarada', costa: 'Costa Ensolarada', neon: 'Noite Neon' };
 const cleanMap = m => MAPS.includes(m) ? m : 'cidade';
 
 function makeCode() {
@@ -146,7 +146,7 @@ wss.on('connection', (ws) => {
       if (!room.racing || me.finished) return;
       me.progress = Math.max(me.progress, Math.min(RACE_LENGTH, +msg.progress || 0));
       me.speed = Math.max(0, Math.min(400, +msg.speed || 0));
-      me.lane = Math.max(-1.6, Math.min(1.6, +msg.lane || 0));
+      me.lane = Math.max(-2.4, Math.min(2.4, +msg.lane || 0)); // pista larga v4.0 (cliente antigo manda menos, compatível)
       broadcast(room, raceState(room), me.id);
     } else if (msg.type === 'finish') {
       if (!room.racing || me.finished) return;

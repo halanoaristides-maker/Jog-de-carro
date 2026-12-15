@@ -2,6 +2,14 @@
 
 Jogo de corrida arcade com **dois modos**: **🤖 Offline** contra 7 bots (sem internet, dificuldade Fácil/Normal/Difícil) e **🌐 Multiplayer** de verdade — você cria uma sala, manda o código pros amigos, e todo mundo corre junto de qualquer celular ou computador, com chat em grupo, chat individual (DM), garagem, troca de cor e moedas por posição.
 
+## Versão 4.0 — gráficos 3D de verdade, pista larga e física de impacto
+
+- **Corrida em 3D real (WebGL/Three.js)**: a pista virou uma cena 3D de verdade, no clima dos jogos de corrida de celular — câmera baixa atrás do carro, pintura metálica com reflexo do ambiente, vidro escuro, rodas girando e esterçando, lanternas LED, sombras do sol, neblina de profundidade e céu com brilho do sol. Arte e modelos 100% originais e procedurais (texturas e geometria geradas por código, sem copiar carro/marca de ninguém). O Three.js vem de CDN e fica em cache depois da primeira visita; **se o CDN ou o WebGL falharem, o jogo volta sozinho pro renderizador canvas anterior** — menu, multiplayer, garagem e loja não quebram.
+- **Cidade Ensolarada** (mapa `cidade` refeito): avenida larga de dia com prédios 3D dos dois lados, palmeiras e árvores, postes, semáforos, letreiros, viadutos e asfalto com brilho de rua molhada + spray atrás dos pneus em alta velocidade. **Costa Ensolarada** mantém a identidade (mar à direita, areia, palmeiras) e a **Noite Neon** ganhou letreiros acesos refletindo no asfalto molhado, faróis do jogador e estrelas.
+- **Pista bem mais larga**: 5 faixas (~20 m). Bots, trânsito, obstáculos e nitro se espalham pela largura toda, e nenhum objeto decorativo fica no meio da pista (prédios/postes/árvores sempre na calçada ou além — inclusive corrigido no renderizador reserva).
+- **Física de impacto melhor**: batida carro-carro com caixa de colisão de verdade — ninguém atravessa ninguém (separação posicional), quem bate atrás perde velocidade e empurra o outro (transferência de momento), impacto lateral joga os dois pros lados e gira a carroceria, com faíscas no ponto da batida, tremida e som. Vale pra bots (inclusive bot x bot), trânsito e obstáculos; no multiplayer o rival online continua sendo colisão local (protocolo inalterado, só o limite lateral do servidor acompanhou a pista larga).
+- **Qualidade adaptativa com teto alto**: resolução, sombras e distância de desenho se ajustam sozinhos pra não virar slideshow — no celular começa forte e só cai se o fps pedir.
+
 ## Versão 3.0 — offline, batidas, obstáculos e menu novo
 
 - **Menu inicial minimalista** estilo jogos de corrida atuais: carro em destaque, título forte e dois botões grandes — **Offline** e **Multiplayer** — com as abas (Amigos, Carros, Mapa, Loja, Créditos) logo acima, sem poluir a tela.
@@ -28,7 +36,7 @@ O menu é organizado em abas grandes, tudo na horizontal:
 - **🏁 Jogar** — menu minimalista: nome do piloto, **Offline contra 7 bots** (com dificuldade), **Multiplayer** (criar sala / entrar com código) e **contra o relógio** como opção menor (200 moedas por treino, +300 ao bater o recorde).
 - **👥 Amigos** — criar um grupo com amigos (sala) ou entrar com o código, e conversar: **chat em grupo** da sala e **conversas individuais (DM)** com cada piloto. O chat funciona dentro da sala, com quem estiver nela.
 - **🚗 Carros** — garagem completa com **8 carros**, ícone de cada um na cor escolhida, velocidade máxima, aceleração, preços e moedas. Novos na versão 2.2: **Cometa S** (🪙 6.200, top 303 km/h) e **Eclipse Neon X** (🪙 19.500, top 348 km/h, o mais rápido da garagem), cada modelo com visual próprio (aerofólio, faixa, tomada de ar no teto, barra de LED).
-- **🗺️ Mapa** — escolha do mapa da partida, com miniatura de cada um: **Cidade Europeia ao Entardecer**, **Costa Ensolarada** (dia de sol, mar, praia, palmeiras, montanhas e ponte) ou **Noite Neon** 🌃 (novo: cidade à noite com lua, estrelas, nuvens escuras, skyline com janelas acesas, zebras e barreiras em ciano/rosa, reflexos fortes no asfalto e faróis mais intensos). O mapa escolhido pelo **dono da sala** vale pra corrida de todo mundo; quem entra vê o mapa atual.
+- **🗺️ Mapa** — escolha do mapa da partida, com miniatura de cada um: **Cidade Ensolarada** (avenida larga de dia, prédios 3D, palmeiras, semáforos e viadutos), **Costa Ensolarada** (dia de sol, mar, praia, palmeiras, montanhas e ponte) ou **Noite Neon** 🌃 (cidade à noite com lua, estrelas, letreiros acesos, zebras e barreiras em ciano/rosa, reflexos fortes no asfalto molhado e faróis do jogador). O mapa escolhido pelo **dono da sala** vale pra corrida de todo mundo; quem entra vê o mapa atual.
 - **🛒 Loja** — pacotes de moedas pra comprar os carros da garagem (pagamento em breve, ver abaixo).
 - **ℹ️ Créditos** — créditos do criador do jogo.
 
