@@ -28,6 +28,7 @@ save.color = save.color || COLORS[0];
 save.name = save.name || '';
 save.sound = save.sound !== false; // som ligado por padrão, preferência salva
 save.map = MAPS.some(m => m.id === save.map) ? save.map : 'cidade';
+save.difficulty = ['facil','normal','dificil'].includes(save.difficulty) ? save.difficulty : 'normal';
 let currentMap = save.map; // mapa da partida (o do dono da sala vale pra todos)
 let spritesReady = false; // vira true quando os sprites de carro são definidos
 function persist() {
@@ -111,8 +112,9 @@ function renderMaps() {
     save.map = el.dataset.map; currentMap = save.map; persist(); renderMaps(); draw(false); sfxClick();
     if (roomCode && isHost) send({ type: 'set_map', map: save.map });
   });
+  if (spritesReady) fillCarIcons();
 }
-renderMaps();
+renderMaps(); fillCarIcons();
 
 // ---------- loja de moedas (frente pronta; pagamento ainda NÃO ativado) ----------
 const COIN_PACKS = [
@@ -181,6 +183,14 @@ function startCheckout(pack) {
 renderShop();
 $('startBtn').onclick = () => send({ type: 'start_race' });
 $('soloBtn').onclick = () => startSolo();
+$('offlineBtn').onclick = () => startOffline();
+function renderDifficulty() {
+  document.querySelectorAll('.diffBtn').forEach(b => {
+    b.classList.toggle('sel', b.dataset.diff === save.difficulty);
+    b.onclick = () => { save.difficulty = b.dataset.diff; persist(); renderDifficulty(); sfxClick(); };
+  });
+}
+renderDifficulty();
 $('leaveBtn').onclick = () => send({ type: 'leave_room' });
 
 function chatLine(html, cls) { const d = document.createElement('div'); if (cls) d.className = cls; d.innerHTML = html; $('chatLog').appendChild(d); $('chatLog').scrollTop = 1e9; }
@@ -287,7 +297,8 @@ for (const [id, k] of [['btnLeft','left'],['btnRight','right'],['btnBrake','brak
   el.addEventListener('contextmenu', e => e.preventDefault());
 }
 
-let racing = false, countdownOn = false, brakingNow = false, soloMode = false;
+let racing = false, countdownOn = false, brakingNow = false, soloMode = false, offlineMode = false;
+let bots = [], obstacles = [], nitroPickups = [], jumpT = 0, crashCooldownUntil = 0;
 const me = { progress: 0, speed: 0, lane: 0, nitro: 50, tilt: 0, steerVel: 0 };
 let traffic = [], lastT = 0, sendTimer = 0, finishedSent = false;
 let raceStartAt = 0, raceElapsed = 0, shake = 0, fovKick = 0;
@@ -346,6 +357,23 @@ function lateralAhead(s, dist) { // desvio lateral (m) do traçado a `dist` metr
   trackPoint(s, _tp0); trackPoint(s + dist, _tp1);
   const dx = _tp1.x - _tp0.x, dy = _tp1.y - _tp0.y;
   return dx * Math.cos(_tp0.h) - dy * Math.sin(_tp0.h);
+}
+
+// ---------- obstáculos + nitro na pista (determinísticos por mapa) ----------
+// Mesma seed em todo cliente: no multiplayer todos veem os mesmos itens nas
+// mesmas posições, sem tráfego extra no protocolo. Coleta/choque são locais.
+function seededRng(seed) { let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const OBSTACLE_TYPES = ['cone', 'barrel', 'crate', 'barrier', 'cone', 'ramp'];
+function buildTrackItems() {
+  const seedBase = currentMap === 'costa' ? 1337 : currentMap === 'neon' ? 7331 : 4242;
+  const rnd = seededRng(seedBase + raceLength);
+  obstacles = []; nitroPickups = [];
+  for (let at = 380; at < raceLength - 260; at += 165 + rnd() * 115) {
+    obstacles.push({ at: Math.round(at), lane: (rnd() * 2 - 1) * 0.95, type: OBSTACLE_TYPES[Math.floor(rnd() * OBSTACLE_TYPES.length)], hit: false, seed: Math.floor(rnd() * 997) });
+  }
+  for (let at = 300; at < raceLength - 180; at += 230 + rnd() * 150) {
+    nitroPickups.push({ at: Math.round(at), lane: (rnd() * 2 - 1) * 1.0, taken: false, seed: Math.floor(rnd() * 997) });
+  }
 }
 
 // ---------- sprites de supercarro (pré-renderizados, arte original) ----------
@@ -558,6 +586,22 @@ function carSprite(color, variant) {
   g.beginPath(); g.roundRect(cx - W * 0.075, base - H * 0.285, W * 0.15, H * 0.075, 4); g.fill();
   g.fillStyle = '#22304a'; g.font = `bold ${H * 0.05}px system-ui`; g.textAlign = 'center';
   g.fillText('NEON·8', cx, base - H * 0.232);
+  // pintura metálica: flocos de metal + banda de reflexo do horizonte (verniz)
+  g.save(); g.clip(body);
+  for (let i = 0; i < 260; i++) {
+    g.fillStyle = i % 3 ? 'rgba(255,255,255,.16)' : 'rgba(0,0,0,.18)';
+    g.fillRect(cx - W * 0.44 + hash(i * 7 + variant) * W * 0.88, base - H * 0.55 + hash(i * 13 + variant) * H * 0.48, 1.6, 1.6);
+  }
+  grad = g.createLinearGradient(0, base - H * 0.52, 0, base - H * 0.20);
+  grad.addColorStop(0, 'rgba(255,255,255,0)');
+  grad.addColorStop(0.42, 'rgba(190,230,255,.34)'); // céu refletido
+  grad.addColorStop(0.58, 'rgba(255,190,140,.20)'); // horizonte quente
+  grad.addColorStop(1, 'rgba(0,0,0,.30)');
+  g.fillStyle = grad; g.fillRect(cx - W * 0.46, base - H * 0.52, W * 0.92, H * 0.34);
+  // arcos das rodas (sombra profunda)
+  g.fillStyle = 'rgba(0,0,0,.55)';
+  for (const sd of [-1, 1]) { g.beginPath(); g.ellipse(cx + sd * W * 0.385, base - H * 0.17, W * 0.075, H * 0.20, 0, 0, 7); g.fill(); }
+  g.restore();
   // reflexo final na pintura (faixa de luz)
   g.save(); g.clip(body);
   grad = g.createLinearGradient(cx - W * 0.1, 0, cx + W * 0.28, 0);
@@ -580,6 +624,10 @@ function fillCarIcons() {
   document.querySelectorAll('img[data-icon-car]').forEach(img => {
     img.src = carIconURL(img.dataset.iconCar, img.dataset.iconColor || save.color);
   });
+  const hero = $('heroCar'); if (hero) hero.src = carIconURL(save.car, save.color);
+  const meta = $('heroMeta');
+  if (meta) { const c = CARS.find(x => x.id === save.car), m = MAPS.find(x => x.id === currentMap);
+    meta.textContent = `${c ? c.name : ''} · ${m ? m.name : ''}`; }
 }
 const scaledSpriteCache = new Map();
 function scaledSprite(img, key, targetW) { // versão do sprite já no tamanho de uso (bucket)
@@ -676,6 +724,61 @@ const underglowSprite = (() => { // neon sob o carro do jogador
   g.fillStyle = grad; g.beginPath(); g.ellipse(128, 48, 126, 46, 0, 0, 7); g.fill();
   return c;
 })();
+// sprites de obstáculos e garrafa de nitro (pré-renderizados, arte original)
+function makeSprite(w, h, drawFn) { const c = document.createElement('canvas'); c.width = w; c.height = h; drawFn(c.getContext('2d'), w, h); return c; }
+const obstacleSprites = {
+  cone: makeSprite(120, 150, (g, w, h) => {
+    g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.ellipse(w/2, h*0.94, w*0.42, h*0.06, 0, 0, 7); g.fill();
+    let gr = g.createLinearGradient(0, 0, w, 0); gr.addColorStop(0,'#c2410c'); gr.addColorStop(.45,'#ff7a1a'); gr.addColorStop(1,'#9a3412');
+    g.fillStyle = gr; g.beginPath(); g.moveTo(w*0.5, h*0.04); g.lineTo(w*0.82, h*0.88); g.lineTo(w*0.18, h*0.88); g.closePath(); g.fill();
+    g.fillStyle = '#fff7ed'; g.beginPath(); g.moveTo(w*0.385, h*0.42); g.lineTo(w*0.615, h*0.42); g.lineTo(w*0.675, h*0.60); g.lineTo(w*0.325, h*0.60); g.closePath(); g.fill();
+    g.fillStyle = '#7c2d12'; g.beginPath(); g.roundRect(w*0.08, h*0.86, w*0.84, h*0.09, 6); g.fill();
+  }),
+  barrel: makeSprite(130, 170, (g, w, h) => {
+    g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.ellipse(w/2, h*0.95, w*0.44, h*0.055, 0, 0, 7); g.fill();
+    let gr = g.createLinearGradient(0, 0, w, 0); gr.addColorStop(0,'#7f1d1d'); gr.addColorStop(.35,'#ef4444'); gr.addColorStop(.55,'#fca5a5'); gr.addColorStop(1,'#7f1d1d');
+    g.fillStyle = gr; g.beginPath(); g.roundRect(w*0.14, h*0.08, w*0.72, h*0.86, 14); g.fill();
+    g.fillStyle = '#fff'; g.fillRect(w*0.14, h*0.34, w*0.72, h*0.13); g.fillRect(w*0.14, h*0.62, w*0.72, h*0.13);
+    g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(w*0.14, h*0.08, w*0.72, 7); g.fillRect(w*0.14, h*0.90, w*0.72, 7);
+    g.fillStyle = '#111827'; g.font = `900 ${h*0.16}px system-ui`; g.textAlign='center'; g.fillText('!', w/2, h*0.60);
+  }),
+  crate: makeSprite(150, 150, (g, w, h) => {
+    g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.ellipse(w/2, h*0.94, w*0.46, h*0.06, 0, 0, 7); g.fill();
+    let gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0,'#b45309'); gr.addColorStop(1,'#78350f');
+    g.fillStyle = gr; g.fillRect(w*0.08, h*0.12, w*0.84, h*0.80);
+    g.strokeStyle = '#451a03'; g.lineWidth = 9; g.strokeRect(w*0.08, h*0.12, w*0.84, h*0.80);
+    g.lineWidth = 7; g.beginPath(); g.moveTo(w*0.08,h*0.12); g.lineTo(w*0.92,h*0.92); g.moveTo(w*0.92,h*0.12); g.lineTo(w*0.08,h*0.92); g.stroke();
+    g.fillStyle = 'rgba(255,220,170,.25)'; g.fillRect(w*0.08, h*0.12, w*0.84, h*0.12);
+  }),
+  barrier: makeSprite(220, 130, (g, w, h) => {
+    g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.ellipse(w/2, h*0.93, w*0.47, h*0.07, 0, 0, 7); g.fill();
+    let gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0,'#f8fafc'); gr.addColorStop(1,'#94a3b8');
+    g.fillStyle = gr; g.beginPath(); g.roundRect(w*0.04, h*0.16, w*0.92, h*0.72, 12); g.fill();
+    g.save(); g.beginPath(); g.roundRect(w*0.04, h*0.16, w*0.92, h*0.72, 12); g.clip();
+    g.fillStyle = '#e11d48';
+    for (let i=-1;i<6;i++){ g.beginPath(); g.moveTo(w*(i*0.22),h*0.88); g.lineTo(w*(i*0.22+0.13),h*0.88); g.lineTo(w*(i*0.22+0.30),h*0.16); g.lineTo(w*(i*0.22+0.17),h*0.16); g.closePath(); g.fill(); }
+    g.restore();
+    g.strokeStyle = 'rgba(15,23,42,.5)'; g.lineWidth=5; g.beginPath(); g.roundRect(w*0.04, h*0.16, w*0.92, h*0.72, 12); g.stroke();
+  }),
+  ramp: makeSprite(220, 130, (g, w, h) => {
+    g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.ellipse(w/2, h*0.94, w*0.47, h*0.06, 0, 0, 7); g.fill();
+    let gr = g.createLinearGradient(0, h, 0, 0); gr.addColorStop(0,'#1e293b'); gr.addColorStop(1,'#64748b');
+    g.fillStyle = gr; g.beginPath(); g.moveTo(w*0.04,h*0.90); g.lineTo(w*0.96,h*0.90); g.lineTo(w*0.96,h*0.18); g.closePath(); g.fill();
+    g.fillStyle = '#ffd54a';
+    for (let i=0;i<3;i++){ const x=w*(0.34+i*0.20), y=h*(0.78-i*0.20); g.beginPath(); g.moveTo(x,y); g.lineTo(x+w*0.13,y-h*0.10); g.lineTo(x+w*0.13,y+h*0.02); g.closePath(); g.fill(); }
+    g.fillStyle = '#ff2e88'; g.fillRect(w*0.93, h*0.14, w*0.045, h*0.76);
+  }),
+};
+const nitroSprite = makeSprite(110, 190, (g, w, h) => {
+  g.save(); g.shadowColor = '#00e5ff'; g.shadowBlur = 22;
+  let gr = g.createLinearGradient(0, 0, w, 0); gr.addColorStop(0,'#0369a1'); gr.addColorStop(.4,'#00e5ff'); gr.addColorStop(.62,'#e0fbff'); gr.addColorStop(1,'#075985');
+  g.fillStyle = gr; g.beginPath(); g.roundRect(w*0.24, h*0.22, w*0.52, h*0.72, 22); g.fill();
+  g.restore();
+  g.fillStyle = '#164e63'; g.beginPath(); g.roundRect(w*0.38, h*0.08, w*0.24, h*0.16, 7); g.fill();
+  g.fillStyle = '#ff2e88'; g.fillRect(w*0.24, h*0.52, w*0.52, h*0.16);
+  g.fillStyle = '#fff'; g.font = `900 ${h*0.24}px system-ui`; g.textAlign='center'; g.fillText('N', w/2, h*0.47);
+  g.fillStyle = 'rgba(255,255,255,.75)'; g.fillRect(w*0.34, h*0.27, w*0.09, h*0.60);
+});
 // textura de asfalto (ruído) pré-renderizada
 const roadTex = (() => {
   const c = document.createElement('canvas'); c.width = 256; c.height = 256;
@@ -924,8 +1027,11 @@ $('portraitOk').onclick = () => document.body.classList.add('portrait-ok');
 function startCountdown(sec) {
   $('results').classList.add('hidden'); $('hud').classList.remove('hidden'); $('touch').classList.remove('hidden');
   me.progress = 0; me.speed = 0; me.lane = 0; me.nitro = 50; me.tilt = 0; me.steerVel = 0;
-  finishedSent = false; rivals.clear(); particles.length = 0; raceElapsed = 0; shake = 0;
-  traffic = Array.from({ length: 26 }, (_, i) => ({
+  finishedSent = false; rivals.clear();
+  if (offlineMode) for (const b of bots) rivals.set(b.id, b);
+  buildTrackItems(); jumpT = 0;
+  particles.length = 0; raceElapsed = 0; shake = 0;
+  traffic = Array.from({ length: offlineMode ? 14 : 26 }, (_, i) => ({
     at: 250 + i * 155 + Math.random() * 80,
     lane: (Math.random() * 2 - 1) * 1.1,
     color: COLORS[(i * 3 + 1) % COLORS.length],
@@ -971,6 +1077,106 @@ function showSoloResults() {
   $('results').classList.remove('hidden');
   $('hud').classList.add('hidden'); $('touch').classList.add('hidden');
   soloMode = false; exitRaceMode(); draw(false);
+}
+
+// ---------- modo OFFLINE contra bots (sem servidor) ----------
+const BOT_NAMES = ['Rafa Turbo', 'Luna Veloz', 'Caio Drift', 'Bia Nitro', 'Enzo Apex', 'Malu Curva', 'Theo Foguete'];
+const DIFFICULTY = {
+  facil:   { top: 0.80, accel: 0.78, mistake: 0.55, nitro: 0.35, label: 'Fácil' },
+  normal:  { top: 0.90, accel: 0.92, mistake: 0.30, nitro: 0.65, label: 'Normal' },
+  dificil: { top: 0.99, accel: 1.04, mistake: 0.14, nitro: 1.0,  label: 'Difícil' },
+};
+function startOffline() {
+  if (racing || countdownOn) return;
+  if (roomCode) return alert('Você está numa sala multiplayer. Saia da sala pra jogar offline contra bots.');
+  save.name = $('name').value.trim() || save.name || 'Piloto'; persist();
+  soloMode = false; offlineMode = true; currentMap = save.map; raceLength = 4200; renderMaps();
+  const diff = DIFFICULTY[save.difficulty] || DIFFICULTY.normal;
+  const myIdx = Math.max(0, CARS.findIndex(c => c.id === save.car));
+  bots = BOT_NAMES.map((name, i) => {
+    const carIdx = clamp(myIdx + (i % 3) - 1, 0, CARS.length - 1);
+    const car = CARS[carIdx];
+    return {
+      id: 'bot' + i, name, car: car.id, variant: carIdx,
+      color: COLORS[(i * 2 + 1) % COLORS.length],
+      progress: 14 + i * 11, speed: 0, lane: (i % 2 ? 0.55 : -0.55) * (1 - i * 0.06),
+      targetLane: (i % 2 ? 0.5 : -0.5), laneTimer: 1 + i * 0.7,
+      skill: (0.94 + hash(i * 31 + 7) * 0.10) * diff.top,
+      accelK: (0.92 + hash(i * 17 + 3) * 0.16) * diff.accel,
+      topSpeed: car.top, accel: car.accel, nitro: 40 + hash(i * 13) * 50,
+      nitroOn: false, mistakeT: 0, finished: false, place: null, finishMs: null,
+      _tilt: 0, _lastLane: 0,
+    };
+  });
+  startCountdown(3);
+  setTimeout(() => { if (offlineMode) beginRace(); }, 3000);
+}
+function updateBots(dt) {
+  const diff = DIFFICULTY[save.difficulty] || DIFFICULTY.normal;
+  for (const b of bots) {
+    if (b.finished) { b.speed = Math.max(90, b.speed - 60 * dt); b.progress += b.speed / 3.6 * dt; continue; }
+    const curv = Math.abs(curvatureAt(b.progress + 130));
+    let targetTop = b.topSpeed * b.skill;
+    if (curv > 0.0016) targetTop *= clamp(1 - (curv - 0.0016) * 95, 0.62, 1); // freia pra curva
+    // nitro em reta, quando tem carga
+    b.nitroOn = curv < 0.0008 && b.nitro > 18 && hash(Math.floor(raceElapsed / 900) + b.id.length * 7 + b.progress / 300) < diff.nitro;
+    if (b.nitroOn) { targetTop += 48; b.nitro = Math.max(0, b.nitro - 30 * dt); }
+    else b.nitro = Math.min(100, b.nitro + 5 * dt);
+    if (b.mistakeT > 0) { b.mistakeT -= dt; targetTop *= 0.72; } // errou: alivia o pé
+    else if (Math.random() < diff.mistake * dt * 0.16) b.mistakeT = 0.7 + Math.random() * 0.9;
+    if (b.speed < targetTop) b.speed = Math.min(targetTop, b.speed + b.accel * b.accelK * dt * (1 - b.speed / (targetTop * 1.3)));
+    else b.speed = Math.max(targetTop, b.speed - 115 * dt);
+    // escolha de faixa: troca de tempos em tempos, desvia de obstáculos/trânsito/jogador
+    b.laneTimer -= dt;
+    if (b.laneTimer <= 0) { b.laneTimer = 1.6 + Math.random() * 2.6; b.targetLane = (Math.random() * 2 - 1) * 0.95; }
+    for (const o of obstacles) {
+      const d = o.at - b.progress;
+      if (d > 0 && d < 85 && Math.abs(o.lane - b.lane) < 0.55 && o.type !== 'ramp') b.targetLane = clamp(o.lane + (b.lane >= o.lane ? 0.85 : -0.85), -1.15, 1.15);
+    }
+    for (const tr of traffic) {
+      const d = tr.at - b.progress;
+      if (d > 0 && d < 60 && Math.abs(tr.lane - b.lane) < 0.5) b.targetLane = clamp(tr.lane + (b.lane >= tr.lane ? 0.8 : -0.8), -1.15, 1.15);
+    }
+    const dp = me.progress - b.progress;
+    if (dp > 0 && dp < 45 && Math.abs(me.lane - b.lane) < 0.5) b.targetLane = clamp(me.lane + (b.lane >= me.lane ? 0.85 : -0.85), -1.2, 1.2);
+    for (const o of bots) {
+      if (o === b) continue;
+      const d = o.progress - b.progress;
+      if (d > 0 && d < 26 && Math.abs(o.lane - b.lane) < 0.48) { b.targetLane = clamp(o.lane + (b.lane >= o.lane ? 0.8 : -0.8), -1.2, 1.2); b.speed = Math.min(b.speed, o.speed + 18); }
+    }
+    const prevLane = b.lane;
+    b.lane += clamp(b.targetLane - b.lane, -dt * 1.5, dt * 1.5);
+    b.lane = clamp(b.lane - curvatureAt(b.progress) * Math.pow(b.speed / 3.6, 2) * 0.011 * dt, -1.35, 1.35);
+    b._tilt = lerp(b._tilt || 0, clamp((b.lane - prevLane) * 2.4, -0.08, 0.08), 0.18);
+    b.progress += b.speed / 3.6 * dt;
+    // bot coleta nitro da pista
+    for (const pk of nitroPickups) if (!pk.taken && Math.abs(pk.at - b.progress) < 7 && Math.abs(pk.lane - b.lane) < 0.45) { pk.taken = true; b.nitro = Math.min(100, b.nitro + 40); }
+    if (b.progress >= raceLength && !b.finished) {
+      b.finished = true; b.finishMs = raceElapsed;
+      b.place = 1 + bots.filter(x => x.finished && x !== b).length + (me.progress >= raceLength ? 1 : 0);
+      spawnPopup(`${b.name} chegou!`, '#ffb74d');
+    }
+  }
+}
+function showOfflineResults() {
+  const rows = [{ name: save.name || 'Você', me: true, progress: raceLength, finishMs: raceElapsed },
+    ...bots.map(b => ({ name: b.name, progress: Math.min(b.progress, raceLength), finishMs: b.finishMs }))]
+    .sort((a, b) => (b.progress - a.progress) || ((a.finishMs ?? 1e12) - (b.finishMs ?? 1e12)));
+  const place = rows.findIndex(r => r.me) + 1;
+  const prize = PRIZES[Math.min(place, 8) - 1] || 80;
+  save.coins += prize; persist();
+  engineStop(); setMusicMode('menu'); sfxFanfare(); setTimeout(sfxCoin, 650);
+  const diff = DIFFICULTY[save.difficulty] || DIFFICULTY.normal;
+  $('results').innerHTML = `<h2>🤖 Offline · ${diff.label} — você chegou em ${place}º</h2>` +
+    rows.map((r, i) => `<div>${i + 1}º ${esc(r.name)}${r.me ? ' ⭐' : ''}${r.finishMs ? ` · ${(r.finishMs / 1000).toFixed(1)}s` : ` · ${Math.floor(r.progress)}m`}</div>`).join('') +
+    `<div style="color:#ffd54a">Você ganhou 🪙 ${prize} moedas!</div>` +
+    `<div class="row" style="justify-content:center"><button class="primary" id="againBtn" style="width:auto">Correr de novo</button>` +
+    `<button class="ghost" id="menuBtn" style="width:auto;margin-top:0">Menu</button></div>`;
+  $('results').classList.remove('hidden');
+  $('hud').classList.add('hidden'); $('touch').classList.add('hidden');
+  offlineMode = false; exitRaceMode(); draw(false);
+  $('againBtn').onclick = () => { $('results').classList.add('hidden'); startOffline(); };
+  $('menuBtn').onclick = () => $('results').classList.add('hidden');
 }
 
 function myPlace() {
@@ -1030,7 +1236,7 @@ function drawMinimap() {
 }
 const hudEls = { pos: $('hudPos'), dist: $('hudDist'), speed: $('hudSpeed'), time: $('hudTime'), nitroFill: $('nitroFill'), nitroBar: $('nitroBar'), ranking: $('ranking') };
 const hudCache = {}; let lastHudAt = 0;
-function spawnParticle(p) { if (particles.length < 120) particles.push(p); }
+function spawnParticle(p) { if (particles.length < 170) particles.push(p); }
 function burstSparks(x, y, n) {
   for (let i = 0; i < n; i++) spawnParticle({
     type: 'spark', x, y,
@@ -1068,12 +1274,59 @@ function loop(t) {
     const curvNow = curvatureAt(me.progress);
     if (curvNow) me.lane = clamp(me.lane - curvNow * Math.pow(me.speed / 3.6, 2) * 0.016 * dt, -1.45, 1.45);
     me.progress += me.speed / 3.6 * dt;
+    if (offlineMode) updateBots(dt);
+    if (jumpT > 0) jumpT = Math.max(0, jumpT - dt);
+    // batidas carro-carro: bots, rivais online e trânsito empurram e freiam
+    const hitCar = (otherLane, otherSpeed, other) => {
+      const dir = me.lane >= otherLane ? 1 : -1;
+      me.lane = clamp(me.lane + dir * dt * 3.2, -1.45, 1.45);
+      me.steerVel += dir * 0.9;
+      if (me.speed > otherSpeed + 12) {
+        me.speed = Math.max(otherSpeed * 0.92, me.speed * 0.78);
+        shake = Math.min(1, shake + 0.6);
+        burstSparks(W / 2 + (otherLane - me.lane) * W * 0.13, H * 0.84, 16);
+        if (performance.now() > crashCooldownUntil) { crashCooldownUntil = performance.now() + 900; sfxCrash(); spawnPopup('BATIDA! 💥', '#ff5252'); }
+        if (other && offlineMode) { other.speed *= 0.82; other.lane = clamp(other.lane - dir * 0.22, -1.35, 1.35); other.targetLane = other.lane; }
+      }
+    };
+    if (jumpT <= 0) for (const r of rivals.values()) {
+      const d = r.progress - me.progress;
+      if (Math.abs(d) < 7.5 && Math.abs(r.lane - me.lane) < 0.44) hitCar(r.lane, r.speed || 0, r);
+    }
+    // obstáculos e nitro na pista
+    for (const o of obstacles) {
+      const d = o.at - me.progress;
+      if (o.hit || d < -10 || d > 12) continue;
+      if (Math.abs(d) < 7 && Math.abs(o.lane - me.lane) < 0.46) {
+        o.hit = true;
+        if (o.type === 'ramp') {
+          if (me.speed > 90) { jumpT = 0.85; me.nitro = Math.min(100, me.nitro + 12); spawnPopup('VOOU! 🛫 +NITRO', '#00e5ff'); }
+        } else if (jumpT <= 0) {
+          const hard = o.type === 'cone' ? 0.82 : o.type === 'crate' ? 0.55 : 0.62;
+          me.speed *= hard;
+          me.lane = clamp(me.lane + (me.lane >= o.lane ? 0.30 : -0.30), -1.45, 1.45);
+          shake = Math.min(1, shake + (o.type === 'cone' ? 0.25 : 0.65));
+          burstSparks(W / 2 + (o.lane - me.lane) * W * 0.12, H * 0.86, o.type === 'cone' ? 6 : 18);
+          if (performance.now() > crashCooldownUntil) { crashCooldownUntil = performance.now() + 900; sfxCrash(); }
+          spawnPopup(o.type === 'cone' ? 'CONE! 🟠' : 'OBSTÁCULO! 💥', '#ffb74d');
+        }
+      }
+    }
+    for (const pk of nitroPickups) {
+      if (pk.taken) continue;
+      const d = pk.at - me.progress;
+      if (Math.abs(d) < 8 && Math.abs(pk.lane - me.lane) < 0.48) {
+        pk.taken = true; me.nitro = Math.min(100, me.nitro + 38);
+        spawnParticle({ type: 'ring', x: W / 2, y: H * 0.80, vx: 0, vy: -50, life: 0.45, t: 0, size: W * 0.055 });
+        spawnPopup('+NITRO 🔵', '#00e5ff'); sfxCoin();
+      }
+    }
     // colisão / quase-batida com trânsito
     for (const tr of traffic) {
       const d = tr.at - me.progress;
-      if (d > 0 && d < 9 && Math.abs(tr.lane - me.lane) < 0.42) {
-        if (me.speed > tr.speed + 25) { sfxCrash(); shake = Math.min(1, shake + 0.55); burstSparks(W / 2 + (tr.lane - me.lane) * W * 0.12, H * 0.84, 12); }
-        me.speed = Math.min(me.speed, tr.speed); me.nitro = Math.min(100, me.nitro + 6);
+      if (jumpT <= 0 && Math.abs(d) < 8 && Math.abs(tr.lane - me.lane) < 0.42) {
+        hitCar(tr.lane, tr.speed, null);
+        me.speed = Math.min(me.speed, Math.max(tr.speed, me.speed * 0.9));
       }
       if (!tr.passed && d < 0 && d > -14) {
         tr.passed = true;
@@ -1122,12 +1375,14 @@ function loop(t) {
       });
     }
     sendTimer += dt;
-    if (sendTimer > 0.1) { sendTimer = 0; send({ type: 'state', progress: me.progress, speed: me.speed, lane: me.lane }); }
+    if (sendTimer > 0.1) { sendTimer = 0; if (!offlineMode && !soloMode) send({ type: 'state', progress: me.progress, speed: me.speed, lane: me.lane }); }
     if (me.progress >= raceLength && !finishedSent) {
       finishedSent = true; racing = false;
       spawnPopup('CHEGADA! 🏁', '#ffd54a');
       spawnFirework(W, H); spawnFirework(W, H); spawnFirework(W, H);
-      if (soloMode) setTimeout(showSoloResults, 700);
+      spawnConfetti(W, H);
+      if (offlineMode) setTimeout(showOfflineResults, 900);
+      else if (soloMode) setTimeout(showSoloResults, 700);
       else send({ type: 'finish' });
     }
   }
@@ -1145,6 +1400,7 @@ function loop(t) {
     p.x += p.vx * dt; p.y += p.vy * dt;
     if (p.type === 'spark') p.vy += 900 * dt;
     if (p.type === 'firework') { p.vy += 210 * dt; p.vx *= (1 - 0.9 * dt); p.vy *= (1 - 0.55 * dt); }
+    if (p.type === 'confetti') { p.rot += dt * 7; p.vx += Math.sin(p.t * 9 + p.size) * 60 * dt; }
     if (p.type === 'mark') { p.size += 130 * dt; p.x += Math.sign(p.vx) * 90 * dt; }
     if (p.type === 'smoke' || p.type === 'dust') { p.size += 46 * dt; p.vy -= 26 * dt; }
   }
@@ -1363,6 +1619,14 @@ function spawnFirework(W, H) {
       life: 0.9 + Math.random() * 0.7, t: 0, size: 2 + Math.random() * 2.4, color });
   }
 }
+function spawnConfetti(W, H) {
+  for (let i = 0; i < 46; i++) spawnParticle({
+    type: 'confetti', x: Math.random() * W, y: -20 - Math.random() * H * 0.25,
+    vx: (Math.random() * 2 - 1) * 90, vy: 130 + Math.random() * 190,
+    life: 1.6 + Math.random() * 1.2, t: 0, size: 5 + Math.random() * 7,
+    color: FIREWORK_COLORS[i % FIREWORK_COLORS.length], rot: Math.random() * 6.3,
+  });
+}
 function spawnPopup(text, color) {
   const now = performance.now();
   if (now - lastPopupAt < 650) return;
@@ -1515,11 +1779,11 @@ function draw(usingNitro) {
   // ----- céu de pôr do sol -----
   let grad = cachedGrad(`sky|${currentMap}|${H}`, () => {
     const g2 = ctx.createLinearGradient(0, 0, 0, horizon * 1.25);
-    if (neon) { g2.addColorStop(0, '#05071f'); g2.addColorStop(0.45, '#141b4d'); g2.addColorStop(0.78, '#3d1e63'); g2.addColorStop(1, '#7a2a72'); }
-    else if (costa) { g2.addColorStop(0, '#29b6f6'); g2.addColorStop(0.55, '#81d4fa'); g2.addColorStop(0.88, '#e1f5fe'); g2.addColorStop(1, '#fff3d6'); }
+    if (neon) { g2.addColorStop(0, '#03041a'); g2.addColorStop(0.35, '#10164a'); g2.addColorStop(0.62, '#2c1a63'); g2.addColorStop(0.85, '#6d2470'); g2.addColorStop(1, '#a83a7d'); }
+    else if (costa) { g2.addColorStop(0, '#039be5'); g2.addColorStop(0.38, '#4fc3f7'); g2.addColorStop(0.72, '#b3e5fc'); g2.addColorStop(0.92, '#e8f9ff'); g2.addColorStop(1, '#fff3d6'); }
     else {
-      g2.addColorStop(0, '#2b3a7a'); g2.addColorStop(0.38, '#7a4a8f');
-      g2.addColorStop(0.68, '#e56a7a'); g2.addColorStop(0.88, '#ff9d5c'); g2.addColorStop(1, '#ffd98a');
+      g2.addColorStop(0, '#1d2a63'); g2.addColorStop(0.30, '#4a3a86'); g2.addColorStop(0.52, '#9a4a8f');
+      g2.addColorStop(0.72, '#e56a7a'); g2.addColorStop(0.88, '#ff9d5c'); g2.addColorStop(1, '#ffe3a1');
     }
     return g2;
   });
@@ -1538,6 +1802,8 @@ function draw(usingNitro) {
   const sunX = W * 0.72 - curve * 0.25, sunY = costa ? horizon * 0.30 : neon ? horizon * 0.34 : horizon * 0.82;
   ctx.globalAlpha = neon ? 0.55 : 0.95;
   ctx.drawImage(glowSprite, sunX - H * 0.30, sunY - H * 0.30, H * 0.60, H * 0.60); // glow pré-renderizado
+  ctx.globalAlpha = neon ? 0.30 : 0.45; // halo largo (atmosfera)
+  ctx.drawImage(glowSprite, sunX - H * 0.62, sunY - H * 0.62, H * 1.24, H * 1.24);
   ctx.globalAlpha = 1;
   ctx.fillStyle = neon ? '#f4f1de' : '#fffbe8';
   ctx.beginPath(); ctx.arc(sunX, sunY, H * (neon ? 0.045 : 0.038), 0, 7); ctx.fill();
@@ -1571,6 +1837,13 @@ function draw(usingNitro) {
     const cw = W * (0.16 + hash(i * 7) * 0.17), ch = cw * 0.40;
     ctx.globalAlpha = (neon ? 0.30 : 0.42) + hash(i * 3) * 0.30;
     ctx.drawImage(neon ? cloudNight : costa ? cloudSprite : cloudSunset, fx * W - cw * 0.6 - curve * 0.12 * (i % 3), horizon * (0.05 + hash(i * 11) * 0.42), cw, ch);
+  }
+  for (let i = 0; i < 4; i++) { // camada distante de nuvens (profundidade)
+    let fx = (hash(i * 41 + 5) * 1.3 - me.progress * 0.000006) % 1.3;
+    if (fx < 0) fx += 1.3;
+    const cw = W * (0.10 + hash(i * 7) * 0.08);
+    ctx.globalAlpha = neon ? 0.16 : 0.30;
+    ctx.drawImage(neon ? cloudNight : costa ? cloudSprite : cloudSunset, fx * W - cw * 0.5, horizon * (0.02 + hash(i * 19) * 0.20), cw, cw * 0.4);
   }
   ctx.globalAlpha = 1;
   // montanhas em 2 camadas de parallax (profundidade atrás da cidade/praia)
@@ -1715,6 +1988,19 @@ function draw(usingNitro) {
     ctx.moveTo(top.cx - top.half, horizon); ctx.lineTo(top.cx + top.half, horizon);
     ctx.lineTo(bot.cx + bot.half, H); ctx.lineTo(bot.cx - bot.half, H);
     ctx.closePath(); ctx.fill();
+    // brilho central do asfalto + filetes luminosos nas bordas (clima arcade)
+    ctx.fillStyle = neon ? 'rgba(0,229,255,.10)' : costa ? 'rgba(255,255,255,.10)' : 'rgba(255,190,140,.13)';
+    ctx.beginPath();
+    ctx.moveTo(top.cx - top.half * 0.30, horizon); ctx.lineTo(top.cx + top.half * 0.30, horizon);
+    ctx.lineTo(bot.cx + bot.half * 0.42, H); ctx.lineTo(bot.cx - bot.half * 0.42, H);
+    ctx.closePath(); ctx.fill();
+    for (const sd of [-1, 1]) {
+      ctx.fillStyle = neon ? (sd < 0 ? 'rgba(0,229,255,.55)' : 'rgba(255,46,136,.55)') : 'rgba(255,220,170,.30)';
+      ctx.beginPath();
+      ctx.moveTo(top.cx + sd * top.half * 1.005, horizon); ctx.lineTo(top.cx + sd * top.half * 1.035, horizon);
+      ctx.lineTo(bot.cx + sd * bot.half * 1.035, H); ctx.lineTo(bot.cx + sd * bot.half * 1.005, H);
+      ctx.closePath(); ctx.fill();
+    }
     // faixas escuras de desgaste onde os pneus passam (2 polígonos, custo mínimo)
     ctx.fillStyle = 'rgba(6,6,14,.20)';
     for (const ln of [-0.52, 0.52]) {
@@ -1783,6 +2069,8 @@ function draw(usingNitro) {
   if (bridgeDist < VIEW && me.progress + bridgeDist < raceLength + 200) pushDrawable('bridge', bridgeDist);
   const finishDist = raceLength - me.progress;
   if (finishDist > -6 && finishDist < VIEW) pushDrawable('finish', finishDist);
+  for (const o of obstacles) { const d = o.at - me.progress; if (!o.hit && d > -10 && d < VIEW) pushDrawable('obstacle', d, { lane: o.lane, obstacleType: o.type, seed: o.seed }); }
+  for (const pk of nitroPickups) { const d = pk.at - me.progress; if (!pk.taken && d > -8 && d < VIEW) pushDrawable('pickup', d, { lane: pk.lane, seed: pk.seed }); }
   for (const tr of traffic) { const d = tr.at - me.progress; if (d > -12 && d < VIEW) pushDrawable('car', d, { lane: tr.lane, color: tr.color, variant: tr.variant }); }
   for (const r of rivals.values()) { const d = r.progress - me.progress; if (d > -26 && d < VIEW) pushDrawable('car', d, { lane: r.lane, color: r.color, variant: Math.max(0, CARS.findIndex(c => c.id === r.car)), label: r.name, rival: r }); }
   drawables.sort((a, b) => b.dist - a.dist);
@@ -1829,14 +2117,40 @@ function draw(usingNitro) {
       drawBridge(pr.cx, pr.y, pr.half, Math.max(0.02, pr.p * H / 620));
     } else if (d.kind === 'finish') {
       const pr = project(Math.max(0, d.dist), 0, _pr);
-      const s = Math.max(0.02, pr.p * H / 620), topY = pr.y - 132 * s;
-      ctx.fillStyle = '#22262f';
-      for (const side of [-1, 1]) ctx.fillRect(pr.cx + side * pr.half * 1.18 - 5 * s, topY, 10 * s, pr.y - topY);
-      ctx.fillRect(pr.cx - pr.half * 1.18, topY, pr.half * 2.36, 34 * s);
-      const cell = Math.max(2, 11 * s);
-      for (let i = 0; i * cell < pr.half * 2.36; i++) for (let r2 = 0; r2 < 3; r2++) {
+      const s = Math.max(0.02, pr.p * H / 520), topY = pr.y - 168 * s;
+      // torres do pórtico com luzes piscando
+      for (const side of [-1, 1]) {
+        const tx = pr.cx + side * pr.half * 1.22;
+        ctx.fillStyle = '#1b2030'; ctx.fillRect(tx - 11 * s, topY - 14 * s, 22 * s, pr.y - topY + 14 * s);
+        ctx.fillStyle = side < 0 ? '#ff2e88' : '#00e5ff'; ctx.fillRect(tx - 11 * s, topY - 14 * s, 22 * s, 7 * s);
+        const blink = Math.floor(performance.now() / 240 + (side > 0 ? 1 : 0)) % 2 === 0;
+        ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = blink ? 0.95 : 0.25;
+        ctx.drawImage(glowSprite, tx - 30 * s, topY - 46 * s, 60 * s, 60 * s);
+        ctx.restore(); ctx.globalAlpha = 1;
+        ctx.fillStyle = blink ? '#ffd54a' : '#8a6d1f';
+        ctx.beginPath(); ctx.arc(tx, topY - 20 * s, 7 * s, 0, 7); ctx.fill();
+        // bandeira quadriculada ondulando no topo
+        const wave = Math.sin(performance.now() / 170 + side) * 5 * s;
+        for (let fx = 0; fx < 4; fx++) for (let fy = 0; fy < 3; fy++) {
+          ctx.fillStyle = (fx + fy) % 2 ? '#111' : '#fff';
+          ctx.fillRect(tx + side * fx * 11 * s - (side < 0 ? 11 * s : 0), topY - 58 * s + fy * 10 * s + wave * fx / 4, 11 * s, 10 * s);
+        }
+      }
+      ctx.fillStyle = '#141824';
+      ctx.fillRect(pr.cx - pr.half * 1.22, topY, pr.half * 2.44, 52 * s);
+      const cell = Math.max(2, 13 * s);
+      for (let i = 0; i * cell < pr.half * 2.44; i++) for (let r2 = 0; r2 < 2; r2++) {
         ctx.fillStyle = (i + r2) % 2 ? '#111' : '#fff';
-        ctx.fillRect(pr.cx - pr.half * 1.18 + i * cell, topY + r2 * cell, cell, Math.min(cell, 34 * s - r2 * cell));
+        ctx.fillRect(pr.cx - pr.half * 1.22 + i * cell, topY + r2 * cell, cell, cell);
+        ctx.fillRect(pr.cx - pr.half * 1.22 + i * cell, topY + 52 * s - (r2 + 1) * cell, cell, cell);
+      }
+      if (pr.p > 0.06) {
+        ctx.font = `900 italic ${clamp(34 * s, 8, H * 0.075)}px system-ui`;
+        ctx.textAlign = 'center';
+        ctx.lineWidth = Math.max(2, 5 * s); ctx.strokeStyle = 'rgba(0,0,0,.7)';
+        ctx.strokeText('🏁 CHEGADA 🏁', pr.cx, topY + 40 * s);
+        ctx.fillStyle = '#ffd54a';
+        ctx.fillText('🏁 CHEGADA 🏁', pr.cx, topY + 40 * s);
       }
       // linha de chegada no chão
       const a = geom(pr.p, _ga), b = geom(Math.min(1, pr.p + 0.02), _gb);
@@ -1848,6 +2162,26 @@ function draw(usingNitro) {
         ctx.lineTo(x0b + b.half * 0.2, b.y); ctx.lineTo(x0b, b.y);
         ctx.closePath(); ctx.fill();
       }
+    } else if (d.kind === 'obstacle') {
+      const pr = project(Math.max(0, d.dist), d.lane, _pr);
+      const img = obstacleSprites[d.obstacleType];
+      const w = clamp(W * (d.obstacleType === 'barrier' || d.obstacleType === 'ramp' ? 0.20 : 0.105) * Math.pow(pr.p, 0.84), 4, W * 0.24);
+      const h = w * img.height / img.width;
+      ctx.fillStyle = 'rgba(5,5,18,.35)';
+      ctx.beginPath(); ctx.ellipse(pr.x, pr.y + h * 0.02, w * 0.46, h * 0.07, 0, 0, 7); ctx.fill();
+      ctx.drawImage(scaledSprite(img, 'obs' + d.obstacleType, w), pr.x - w / 2, pr.y - h * 0.96, w, h);
+    } else if (d.kind === 'pickup') {
+      const pr = project(Math.max(0, d.dist), d.lane, _pr);
+      const bob = Math.sin(performance.now() / 260 + d.seed) * pr.p * H * 0.018;
+      const w = clamp(W * 0.075 * Math.pow(pr.p, 0.84), 4, W * 0.10);
+      const h = w * nitroSprite.height / nitroSprite.width;
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.55 + 0.3 * Math.sin(performance.now() / 200 + d.seed);
+      ctx.drawImage(glowSprite, pr.x - w * 1.15, pr.y - h * 1.25 + bob, w * 2.3, w * 2.3);
+      ctx.restore(); ctx.globalAlpha = 1;
+      ctx.fillStyle = 'rgba(0,229,255,.35)';
+      ctx.beginPath(); ctx.ellipse(pr.x, pr.y, w * 0.55, w * 0.16, 0, 0, 7); ctx.fill();
+      ctx.drawImage(scaledSprite(nitroSprite, 'nitroPickup', w), pr.x - w / 2, pr.y - h + bob, w, h);
     } else if (d.kind === 'car') {
       const pr = project(Math.max(0, d.dist), d.lane, _pr);
       const w = clamp(W * 0.24 * Math.pow(pr.p, 0.84), 5, W * 0.275);
@@ -1859,6 +2193,11 @@ function draw(usingNitro) {
         tilt = d.rival._tilt;
       }
       drawCarSprite(pr.x, pr.y + w * 0.02, w, d.color, d.variant, tilt, pr.p > 0.10 ? d.label : null);
+      if (d.rival && d.rival.nitroOn && pr.p > 0.05) { // chama de nitro do bot
+        ctx.globalAlpha = 0.85;
+        for (const sd of [-1, 1]) ctx.drawImage(flameSprite, pr.x + sd * w * 0.24 - w * 0.07, pr.y - w * 0.05, w * 0.14, w * 0.34);
+        ctx.globalAlpha = 1;
+      }
     }
   }
 
@@ -1891,7 +2230,7 @@ function draw(usingNitro) {
 
   // ----- partículas atrás do meu carro -----
   for (const p of particles) {
-    if (p.type === 'spark' || p.type === 'firework') continue;
+    if (p.type === 'spark' || p.type === 'firework' || p.type === 'confetti') continue;
     if (p.type === 'mark') {
       const k = 1 - p.t / p.life;
       ctx.fillStyle = `rgba(8,8,12,${0.55 * k})`;
@@ -1956,7 +2295,8 @@ function draw(usingNitro) {
   const myVariant = Math.max(0, CARS.findIndex(c => c.id === save.car));
   const speedVibe = me.speed > 200 ? (Math.random() * 2 - 1) * (me.speed - 200) / 160 * 2.2 : 0;
   const carW = W * 0.245 * (1 + fovKick * 0.05 + speedK * 0.02); // câmera perto: carro grande
-  drawCarSprite(W / 2, H * 0.985 + speedVibe, carW, save.color, myVariant,
+  const jumpLift = jumpT > 0 ? Math.sin((0.85 - jumpT) / 0.85 * Math.PI) * H * 0.11 : 0;
+  drawCarSprite(W / 2, H * 0.985 + speedVibe - jumpLift, carW * (1 + jumpLift / H * 0.35), save.color, myVariant,
     clamp(me.tilt * 1.5, -0.13, 0.13), null, null, clamp(me.steerVel * 0.35, -0.5, 0.5));
 
   // faíscas por cima
@@ -1973,7 +2313,7 @@ function draw(usingNitro) {
   if (rush > 0.03) {
     ctx.strokeStyle = `rgba(255,255,255,${0.20 * rush})`;
     ctx.lineWidth = Math.max(1.5, H * 0.003);
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < (perfScale < 0.68 ? 8 : 16); i++) {
       const ang = hash(i * 31 + Math.floor(performance.now() / 70)) * Math.PI * 2;
       const r0 = H * (0.42 + hash(i * 7) * 0.35), len = H * (0.06 + hash(i * 13) * 0.13) * rush;
       const x0 = W / 2 + Math.cos(ang) * r0 * 1.7, y0 = H * 0.52 + Math.sin(ang) * r0;
@@ -2004,6 +2344,13 @@ function draw(usingNitro) {
     ctx.fillStyle = '#fff';
     ctx.beginPath(); ctx.arc(p.x, p.y, p.size * 0.55, 0, 7); ctx.fill();
   }
+  for (const p of particles) {
+    if (p.type !== 'confetti') continue;
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+    ctx.globalAlpha = clamp(1 - p.t / p.life, 0, 1);
+    ctx.fillStyle = p.color; ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+    ctx.restore();
+  }
   ctx.restore(); ctx.globalAlpha = 1;
 
   // textos de incentivo estilo arcade
@@ -2027,7 +2374,7 @@ function draw(usingNitro) {
   if (countdownOn) {
     const k = introK;
     ctx.save();
-    const label = k < 0.45 ? 'BEM-VINDO' : (roomCode ? `SALA ${roomCode}` : 'ASFALTO NEON');
+    const label = k < 0.45 ? 'BEM-VINDO' : offlineMode ? 'OFFLINE · 7 BOTS' : (roomCode ? `SALA ${roomCode}` : 'ASFALTO NEON');
     const fade = k < 0.45 ? clamp(k / 0.12, 0, 1) * clamp((0.45 - k) / 0.08, 0, 1)
                           : clamp((k - 0.45) / 0.10, 0, 1) * clamp((1 - k) / 0.12, 0, 1);
     ctx.globalAlpha = 0.88 * fade;
@@ -2054,7 +2401,7 @@ function draw(usingNitro) {
 }
 
 function showResults(results) {
-  racing = false; countdownOn = false; soloMode = false;
+  racing = false; countdownOn = false; soloMode = false; offlineMode = false;
   engineStop(); setMusicMode('menu'); sfxFanfare(); setTimeout(sfxCoin, 650);
   const mine = results.find(r => r.id === myId);
   let prize = 0;

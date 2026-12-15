@@ -33,22 +33,29 @@
       <button class="tab" data-tab="creditos">ℹ️ Créditos</button>
     </nav>
     <div class="tabPage active" id="page-jogar">
-<div class="card" id="menuCard">
-      <label>Seu nome de piloto</label>
-      <input id="name" maxlength="20" placeholder="Ex.: Halano">
-      <div class="row">
-        <button id="createBtn" class="primary">Criar sala</button>
+<div class="card heroCard" id="menuCard">
+      <div class="heroTop">
+        <div class="heroTitle"><small>ASFALTO</small><strong>NEON</strong><span id="heroMeta">Seu carro · mapa</span></div>
+        <img id="heroCar" alt="Seu carro em destaque">
       </div>
-      <div class="row">
-        <input id="code" maxlength="5" placeholder="CÓDIGO" style="text-transform:uppercase">
-        <button id="joinBtn">Entrar na sala</button>
+      <input id="name" maxlength="20" placeholder="Seu nome de piloto">
+      <button id="offlineBtn" class="modeBtn offlineMode"><span>🤖 OFFLINE</span><small>Você contra 7 bots · sem internet</small></button>
+      <div class="diffRow" role="group" aria-label="Dificuldade dos bots">
+        <button class="diffBtn" data-diff="facil">Fácil</button>
+        <button class="diffBtn" data-diff="normal">Normal</button>
+        <button class="diffBtn" data-diff="dificil">Difícil</button>
       </div>
-      <p class="hint">Crie uma sala e mande o código pros amigos, ou entre com o código que te passaram. Até 8 pilotos.</p>
-      <div class="row"><button id="soloBtn" class="ghost" style="margin-top:0">⏱️ Treinar sozinho (contra o relógio)</button></div>
-      <p class="hint">No treino solo você corre no mapa escolhido na aba 🗺️ Mapa, ganha moedas e pode bater seu recorde de tempo.</p>
-      <p id="connStatus" class="hint">Conectando…</p>
-      <button id="installBtn" class="primary hidden" style="margin-top:10px">📲 Instalar app</button>
-      <p id="installHint" class="hint hidden">📲 Pra instalar no iPhone: toque em <b>Compartilhar</b> (quadrado com seta pra cima) e depois em <b>Adicionar à Tela de Início</b>.</p>
+      <button id="createBtn" class="modeBtn onlineMode"><span>🌐 MULTIPLAYER</span><small>Criar sala e chamar os amigos</small></button>
+      <div class="row joinRow">
+        <input id="code" maxlength="5" placeholder="CÓDIGO DA SALA" style="text-transform:uppercase">
+        <button id="joinBtn">Entrar</button>
+      </div>
+      <div class="heroFoot">
+        <button id="soloBtn" class="textBtn">⏱️ Contra o relógio</button>
+        <span id="connStatus">Conectando…</span>
+      </div>
+      <button id="installBtn" class="primary hidden">📲 Instalar app</button>
+      <p id="installHint" class="hint hidden">📲 Pra instalar no iPhone: toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.</p>
     </div>
 <div class="card hidden" id="lobbyCard">
       <h2>Sala <span id="roomCode"></span></h2>
@@ -111,8 +118,8 @@
         <h2>ASFALTO <span>NEON</span></h2>
         <p class="creditsBy">Criado por <b>Halano</b></p>
         <p>Desenvolvido em parceria com <b>Muse</b>, assistente pessoal do Halano — código, arte e sons gerados por programação, sem copiar nenhum jogo comercial.</p>
-        <p>Multiplayer em tempo real, salas com código, chat em grupo e individual, garagem com 8 carros, moedas, 3 mapas (incluindo a Noite Neon) e treino solo contra o relógio.</p>
-        <p class="creditsVer">Versão 2.2 · Obrigado por jogar! 🏁</p>
+        <p>Dois modos: offline contra 7 bots ou multiplayer online com salas por código e chat. Garagem com 8 carros, 3 mapas, obstáculos, nitro na pista, batidas e moedas por posição.</p>
+        <p class="creditsVer">Versão 3.0 · Obrigado por jogar! 🏁</p>
         <p class="hint" style="display:block"><a href="/privacidade.html" target="_blank" rel="noopener" style="color:#57d7ff">Política de Privacidade</a></p>
       </div>
     </div>
