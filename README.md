@@ -2,6 +2,16 @@
 
 Jogo de corrida arcade com **dois modos**: **🤖 Offline** contra 7 bots (sem internet, dificuldade Fácil/Normal/Difícil) e **🌐 Multiplayer** de verdade — você cria uma sala, manda o código pros amigos, e todo mundo corre junto de qualquer celular ou computador, com chat em grupo, chat individual (DM), garagem, troca de cor e moedas por posição.
 
+## Versão 10.0 — reflexos dinâmicos, pintura clearcoat, pupila e clima dinâmico
+
+Pedido: cenário "igual à vida real" com ray tracing, pintura multicamada, tone mapping/HDR com adaptação de pupila e clima dinâmico. **Realidade técnica, sem fingir:** WebGL no navegador do iPhone não tem ray tracing de hardware como um PS5 — então a 10.0 usa as técnicas reais da web que chegam mais perto:
+
+- **Reflexos dinâmicos de verdade (CubeCamera):** o carro do jogador reflete o entorno renderizado em tempo real nas 6 faces de um cubo — pista, prédios, céu e carros próximos aparecem na lataria e no vidro. No menu/showroom/pódio funciona do preset Médio pra cima (como no PS5 padrão, que usa RT em menus/garagem); **no Ultra, também durante a corrida** (como o PS5 Pro), com ritmo/resolução adaptativos pra não derrubar o fps. O asfalto molhado e o mar/lago usam a mesma textura dinâmica no Ultra. No **Básico**, reflexo dinâmico desligado.
+- **Pintura automotiva multicamada:** material físico com tinta base, partículas metálicas/perolizadas (micro-textura de flocos) e **verniz clearcoat** por cima (`MeshPhysicalMaterial`), com brilho perolizado sutil da cor de destaque. Vidro também com clearcoat. No Básico, pintura simples e leve.
+- **Tone mapping + exposição adaptativa (pupila):** ACES com exposição que se adapta como o olho — clareia dentro do **túnel de Mônaco**, ofusca ao sair pra luz e reabre devagar; chuva/nuvens escurecem, sol forte fecha a "pupila".
+- **Clima e atmosfera dinâmicos:** a hora do dia evolui devagar durante a corrida (sol anda pelo céu, luz muda), nuvens em **duas camadas** de aglomerados com cobertura variável, umidade/temperatura afetando névoa e brilho, e **chuva leve ocasional** (conforme o mapa) com spray e asfalto mais reflexivo. Temperatura, umidade e condição aparecem no **cartão do circuito**. No Básico, clima fixo e leve.
+- Tudo respeita **preset gráfico e resolução** das configurações, com qualidade adaptativa como rede de segurança (só sombras/reflexo cedem; a resolução escolhida fica).
+
 ## Versão 9.0 — 2 voltas, curvas fechadas, relevo e reflexo do sol
 
 - **Bugs corrigidos**: (1) cenário 2D aparecendo após cruzar a chegada — a desaceleração pós-linha agora continua no 3D até o pódio, sem resíduo 2D; (2) botão de voltar ao fim da corrida — agora **🏠 INÍCIO** leva pra tela inicial (só o carro) em offline, contra o relógio e multiplayer (no multiplayer também há VOLTAR AO LOBBY), com estado limpo.
