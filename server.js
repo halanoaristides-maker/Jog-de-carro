@@ -42,7 +42,16 @@ const server = http.createServer((req, res) => {
   });
 });
 
-const wss = new WebSocketServer({ server });
+// Asfalto Neon Godot: relay multiplayer do aplicativo em /godot (salas separadas da web).
+const { attach: attachGodotRelay } = require('./relay-godot');
+const wss = new WebSocketServer({ noServer: true });
+const wssGodot = new WebSocketServer({ noServer: true, maxPayload: 4096 });
+attachGodotRelay(wssGodot);
+server.on('upgrade', (req, socket, head) => {
+  const { pathname } = new URL(req.url, 'http://localhost');
+  const target = pathname === '/godot' ? wssGodot : wss;
+  target.handleUpgrade(req, socket, head, (ws) => target.emit('connection', ws, req));
+});
 const rooms = new Map(); // code -> { code, players: Map(id->player), racing, startedAt, finished: [] }
 const clientsByCode = new Map(); // playerCode (AN-XXXXXX) -> conexão (presença/amigos/convites/DM)
 // v7.0: presença, amigos por código, convite e DM privada. Tudo em memória:
