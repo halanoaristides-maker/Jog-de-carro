@@ -1,4 +1,4 @@
-// Asfalto Neon Multiplayer — cliente (v7.0: menu showroom, mapa-múndi de circuitos,
+// Asfalto Neon Multiplayer — cliente (v8.0: menu showroom, mapa-múndi de circuitos,
 // HUD estilo GT, câmera de cockpit, áudio de motor por marcha; corrida 3D WebGL via race3d.js,
 // com fallback canvas pseudo-3D se o WebGL/CDN falhar; sem build)
 // Visual original desenhado por código: cidade ensolarada, costa, noite neon, HUD arcade.
@@ -28,6 +28,14 @@ const MAPS = [
     desc: 'Dia de sol, mar azul, praia, palmeiras, montanhas e ponte sobre a baía.' },
   { id: 'neon', name: 'Noite Neon', icon: '🌃💜', circuit: 'Circuito Distrito Neon', place: 'Baía Leste · Ásia fictícia', pin: [79.5, 38],
     desc: 'Cidade à noite: lua, estrelas, letreiros acesos e asfalto brilhando em ciano e rosa.' },
+  { id: 'mossoro', name: 'Mossoró · Nova Betânia', icon: '🌵☀️', circuit: 'Circuito Nova Betânia', place: 'Mossoró · RN · Brasil', pin: [34.5, 67],
+    desc: 'Avenidas largas do bairro Nova Betânia: canteiros, comércios baixos, palmeiras, vegetação de caatinga e céu forte do sertão potiguar.' },
+  { id: 'barcelona', name: 'Barcelona · Eixample', icon: '🏛️🌴', circuit: 'Circuito Eixample', place: 'Barcelona · Espanha', pin: [50.2, 27],
+    desc: 'Quarteirões em grade com esquinas chanfradas, prédios clássicos, palmeiras, o Mediterrâneo ao lado e montanha ao fundo.' },
+  { id: 'monaco', name: 'Mônaco · Riviera', icon: '🛥️🏙️', circuit: 'Circuito Riviera de Mônaco', place: 'Mônaco · França · Riviera', pin: [53.6, 24.5],
+    desc: 'Circuito urbano apertado: prédios altos colados na pista, porto com iates, barreiras, zebras e um túnel curto.' },
+  { id: 'canberra', name: 'Canberra · Lago', icon: '🦘🌳', circuit: 'Circuito Capital do Lago', place: 'Canberra · Austrália', pin: [86, 74],
+    desc: 'Capital australiana: avenidas largas arborizadas, lago brilhante, monumentos, colinas verdes e céu amplo.' },
 ];
 const perfIndex = c => Math.round(120 + c.top * 1.05 + c.accel * 2.1 + c.power / Math.max(900, c.weight) * 260 + (c.grip - 0.9) * 180); // PP fictício
 
@@ -112,8 +120,7 @@ function tickClock() {
   el.textContent = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 tickClock(); setInterval(tickClock, 20000);
-$('name').addEventListener('input', () => { save.name = $('name').value.trim(); updateTopbar(); });
-$('name').value = save.name;
+// v8.0: alteração de nome somente nas configurações (⚙️)
 
 // ---------- garagem ----------
 function renderGarage() {
@@ -166,8 +173,8 @@ connect();
 function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
 function sendCar() { if (roomCode) send({ type: 'set_car', car: save.car, color: save.color }); }
 
-function createRoom() { save.name = $('name').value.trim() || 'Piloto'; persist(); send({ type: 'create_room', name: save.name, car: save.car, color: save.color, map: save.map }); }
-function joinRoom(code) { save.name = $('name').value.trim() || 'Piloto'; persist(); send({ type: 'join_room', code: (code || '').trim(), name: save.name, car: save.car, color: save.color }); }
+function createRoom() { save.name = save.name || 'Piloto'; persist(); send({ type: 'create_room', name: save.name, car: save.car, color: save.color, map: save.map }); }
+function joinRoom(code) { save.name = save.name || 'Piloto'; persist(); send({ type: 'join_room', code: (code || '').trim(), name: save.name, car: save.car, color: save.color }); }
 $('createBtn').onclick = createRoom;
 $('joinBtn').onclick = () => joinRoom($('code').value);
 $('createGroupBtn').onclick = createRoom;
@@ -371,7 +378,7 @@ function handle(m) {
   else if (m.type === 'joined') {
     roomCode = m.code; isHost = m.host; raceLength = m.raceLength;
     if (m.map) { roomMap = m.map; currentMap = m.map; }
-    $('menuCard').classList.add('hidden'); $('lobbyCard').classList.remove('hidden'); $('chatCard').classList.remove('hidden');
+    showTab('jogar'); $('menuCard').classList.add('hidden'); $('lobbyCard').classList.remove('hidden'); $('chatCard').classList.remove('hidden');
     $('roomCode').textContent = m.code;
     $('friendsStatus').innerHTML = `Você está no grupo <b>${esc(m.code)}</b>${isHost ? ' (você é o dono 👑)' : ''}. Mande o código pros amigos entrarem e converse abaixo.`;
     renderMaps(); draw(false);
@@ -428,8 +435,10 @@ function resize() {
   // v7.0: resolução escolhida nas configurações (144p…Full HD+) manda na
   // escala interna; a qualidade adaptativa só reduz se o fps cair.
   const resH = (save.settings && save.settings.resolution) || 1080;
-  const dpr = clamp(resH / Math.max(1, canvas.clientHeight || innerHeight), 0.12, 3.2) * perfScale;
-  const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
+  // v8.0: resolução DE VERDADE — altura interna do canvas é exatamente a
+  // escolhida (144p…Full HD+); a qualidade adaptativa não reduz mais o tamanho.
+  const ch = Math.max(1, canvas.clientHeight || innerHeight);
+  const h = resH, w = Math.max(2, Math.round((canvas.clientWidth || innerWidth) * resH / ch));
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   if (!racing && !countdownOn) draw();
 }
@@ -555,7 +564,7 @@ function lateralAhead(s, dist) { // desvio lateral (m) do traçado a `dist` metr
 function seededRng(seed) { let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 const OBSTACLE_TYPES = ['cone', 'barrel', 'crate', 'barrier', 'cone', 'ramp'];
 function buildTrackItems() {
-  const seedBase = currentMap === 'costa' ? 1337 : currentMap === 'neon' ? 7331 : 4242;
+  const seedBase = { costa: 1337, neon: 7331, mossoro: 2024, barcelona: 8080, monaco: 1616, canberra: 5555 }[currentMap] || 4242;
   const rnd = seededRng(seedBase + raceLength);
   obstacles = []; nitroPickups = [];
   for (let at = 380; at < raceLength - 260; at += 165 + rnd() * 115) {
@@ -1506,17 +1515,20 @@ function startCountdown(sec) {
   countdownOn = true; countdownStartAt = performance.now(); countdownTotal = sec;
   minimapBg = null; drawMinimap();
   const cd = $('countdown'); cd.classList.remove('hidden');
+  const fb = $('finishBanner'); if (fb) fb.classList.add('hidden');
+  const lights = $('startLights');
+  const setLights = nRed => { if (!lights) return; lights.classList.remove('hidden'); [...lights.children].forEach((el, i) => { el.className = nRed === 'green' ? 'green' : (i < nRed ? 'red' : ''); }); };
   let n = sec;
   const showNum = v => { sfxBeep(v === 'VAI!'); cd.textContent = v; cd.classList.remove('pop'); void cd.offsetWidth; cd.classList.add('pop'); };
-  showNum(n);
-  const iv = setInterval(() => { n--; if (n <= 0) { clearInterval(iv); showNum('VAI!'); setTimeout(() => cd.classList.add('hidden'), 600); } else showNum(n); }, 1000);
+  showNum(n); setLights(sec + 2);
+  const iv = setInterval(() => { n--; if (n <= 0) { clearInterval(iv); showNum('VAI!'); setLights('green'); setTimeout(() => { cd.classList.add('hidden'); if (lights) lights.classList.add('hidden'); }, 650); } else { showNum(n); setLights(n + 2); } }, 1000);
   lastT = performance.now();
   requestAnimationFrame(loop);
 }
 function beginRace() { countdownOn = false; racing = true; lastT = performance.now(); raceStartAt = performance.now(); }
 function startSolo() { // treino solo contra o relógio (sem sala, não mexe no multiplayer)
   if (roomCode || racing || countdownOn) return;
-  save.name = $('name').value.trim() || save.name || 'Piloto'; persist();
+  save.name = save.name || 'Piloto'; persist();
   soloMode = true; currentMap = save.map; raceLength = 4200; renderMaps();
   startCountdown(3);
   setTimeout(() => { if (soloMode) beginRace(); }, 3000);
@@ -1542,6 +1554,7 @@ function showSoloResults() {
     prize,
     (prevBest && !isRecord ? `<div class="resBest">Seu recorde: ${fmtTime(prevBest)}</div>` : (isRecord ? '<div class="resBest">🏆 Novo recorde pessoal!</div>' : '')) + xpHtml,
     `<button class="primary" id="againBtn">CORRER DE NOVO</button><button class="ghost" id="menuBtn" style="margin-top:0">MENU</button>`);
+  const _fb = $('finishBanner'); if (_fb) _fb.classList.add('hidden');
   $('results').classList.remove('hidden');
   $('hud').classList.add('hidden'); $('touch').classList.add('hidden');
   soloMode = false; exitRaceMode(); startMenuLoop(true);
@@ -1559,7 +1572,7 @@ const DIFFICULTY = {
 function startOffline() {
   if (racing || countdownOn) return;
   if (roomCode) return alert('Você está numa sala multiplayer. Saia da sala pra jogar offline contra bots.');
-  save.name = $('name').value.trim() || save.name || 'Piloto'; persist();
+  save.name = save.name || 'Piloto'; persist();
   soloMode = false; offlineMode = true; currentMap = save.map; raceLength = 4200; renderMaps();
   const diff = DIFFICULTY[save.difficulty] || DIFFICULTY.normal;
   const myIdx = Math.max(0, CARS.findIndex(c => c.id === save.car));
@@ -1696,6 +1709,7 @@ function showOfflineResults() {
     prize,
     `<div class="resBest">Seu tempo: ${fmtTime(raceElapsed)} · Nível ${levelInfo(save.xp).level}</div>` + xpHtml,
     `<button class="primary" id="againBtn">CORRER DE NOVO</button><button class="ghost" id="menuBtn" style="margin-top:0">MENU</button>`);
+  const _fb = $('finishBanner'); if (_fb) _fb.classList.add('hidden');
   $('results').classList.remove('hidden');
   $('hud').classList.add('hidden'); $('touch').classList.add('hidden');
   offlineMode = false; exitRaceMode(); startMenuLoop(true);
@@ -2010,6 +2024,8 @@ function loop(t) {
     if (me.progress >= raceLength && !finishedSent) {
       finishedSent = true; racing = false; finishing = true;
       spawnPopup('CHEGADA! 🏁', '#ffd54a');
+      const fb = $('finishBanner'); // CHEGADA + posição grande antes do pódio (estilo GT)
+      if (fb) { $('finishPlace').textContent = myPlace() + 'º'; fb.classList.remove('hidden'); }
       spawnFirework(W, H); spawnFirework(W, H); spawnFirework(W, H);
       spawnConfetti(W, H);
       if (offlineMode) setTimeout(showOfflineResults, 1100);
@@ -2545,7 +2561,7 @@ function drawOverlayFx(usingNitro) {
 }
 
 function draw(usingNitro) {
-  const costa = currentMap === 'costa';
+  const costa = ['costa', 'barcelona', 'canberra'].includes(currentMap); // mar/lago à direita no fallback 2D
   const neon = currentMap === 'neon';
   const W = canvas.width, H = canvas.height;
   if (!W || !H) return;
@@ -3213,6 +3229,7 @@ function showResults(results) {
     prize,
     (mine ? `<div class="resBest">Você chegou em ${mine.place}º${mine.timeMs ? ' · ' + fmtTime(mine.timeMs) : ''} · Nível ${levelInfo(save.xp).level}</div>` : '') + xpHtml,
     `<button class="primary" id="menuBtn">VOLTAR AO LOBBY</button>`);
+  const _fb = $('finishBanner'); if (_fb) _fb.classList.add('hidden');
   $('results').classList.remove('hidden');
   $('hud').classList.add('hidden'); $('touch').classList.add('hidden');
   exitRaceMode(); startMenuLoop(true);
@@ -3231,6 +3248,13 @@ function applyDisplaySettings() {
   document.body.dataset.hud = save.settings.hud;
   if (window.Race3D && Race3D.setDisplay) Race3D.setDisplay({ resH: save.settings.resolution, preset: save.settings.preset });
   resize();
+  const el = $('displayApplied');
+  if (el) {
+    const d = (window.Race3D && Race3D.getDisplay) ? Race3D.getDisplay() : null;
+    const w = d && d.width ? d.width : canvas.width, h = d && d.height ? d.height : canvas.height;
+    el.textContent = `✅ Aplicado agora: ${w}×${h} (${RESOLUTIONS.find(r => r.h === save.settings.resolution)?.label || save.settings.resolution + 'p'}) · Gráficos ${PRESET_LABELS[save.settings.preset]}` +
+      (d ? ` · sombras ${d.shadow || 'desligadas'} · partículas ×${d.particle}` : '');
+  }
 }
 let pendingResolution = null;
 function renderSettings() {
@@ -3274,11 +3298,12 @@ $('resConfirmYes').onclick = () => {
   save.settings.resolution = pendingResolution; pendingResolution = null;
   $('resConfirm').classList.add('hidden');
   persist(); applyDisplaySettings(); renderSettings(); // aplica na hora
+  spawnPopup('Resolução: ' + (RESOLUTIONS.find(r => r.h === save.settings.resolution)?.label || ''), '#ffffff');
 };
 $('resConfirmNo').onclick = () => { pendingResolution = null; $('resConfirm').classList.add('hidden'); renderSettings(); };
 $('setNameSave').onclick = () => {
   save.name = $('setName').value.trim().slice(0, 20) || 'Piloto';
-  $('name').value = save.name; persist(); sendHello(); renderSettings();
+  persist(); sendHello(); renderSettings();
   $('loginMsg').textContent = '✅ Nome salvo: ' + save.name;
 };
 $('setSoundBtn').onclick = () => { document.querySelector('.soundBtn').click(); renderSettings(); };

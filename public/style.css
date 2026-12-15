@@ -432,3 +432,23 @@ body[data-hud="none"] #hudLeft,body[data-hud="none"] #hudRight,body[data-hud="no
 .resXp{color:#8be9ff;font-size:14px;margin-top:6px}
 .resLevelUp{color:#ffd54a;font-weight:800;margin-top:4px}
 #inviteToast{position:fixed;top:calc(10px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:130;background:rgba(8,14,28,.95);border:1px solid #ffd54a;border-radius:14px;padding:12px 16px;display:flex;gap:10px;align-items:center;box-shadow:0 18px 50px rgba(0,0,0,.55);font-size:14px}
+
+/* ===== v8.0 splash preto minimalista, home só carro, semáforo, chegada ===== */
+#splash{background:#000}
+.splashInner h1{font-weight:200;letter-spacing:14px;color:#fff;font-size:clamp(30px,7.5vh,64px)}
+.splashInner h1 span{background:none;-webkit-text-fill-color:#fff;color:#fff;font-weight:200}
+#splashBtn{background:none;color:#8a94a6;box-shadow:none;font-weight:500;letter-spacing:4px;font-size:12px;text-transform:uppercase;padding:12px 22px;animation:soundPulse 2.2s ease-in-out infinite}
+/* tela inicial: somente o carro girando (showroom atrás), sem cartão */
+#page-inicio{pointer-events:none}
+#page-jogar{align-items:flex-start;justify-content:flex-end}
+.heroTitle strong.modeTitle{font-size:clamp(30px,7vh,48px)}
+.displayApplied{margin-top:9px;background:rgba(46,204,113,.12);border:1px solid rgba(46,204,113,.45);color:#b8f4cd;border-radius:10px;padding:8px 11px;font-size:12.5px;line-height:1.4}
+/* semáforo de largada estilo GT */
+#startLights{position:absolute;top:16%;left:50%;transform:translateX(-50%);display:flex;gap:12px;background:rgba(5,9,16,.72);border:1px solid rgba(255,255,255,.22);border-radius:16px;padding:14px 18px;z-index:6;pointer-events:none}
+#startLights span{width:clamp(26px,5.5vh,42px);height:clamp(26px,5.5vh,42px);border-radius:50%;background:#232a36;border:2px solid rgba(255,255,255,.25)}
+#startLights span.red{background:#ff2a2a;box-shadow:0 0 22px rgba(255,42,42,.95)}
+#startLights span.green{background:#2aff5a;box-shadow:0 0 22px rgba(42,255,90,.95)}
+/* CHEGADA + posição grande antes do pódio */
+#finishBanner{position:absolute;top:20%;left:50%;transform:translateX(-50%);text-align:center;z-index:6;pointer-events:none;animation:cdPop .8s cubic-bezier(.16,1.4,.3,1) both}
+#finishBanner small{display:block;font-size:clamp(20px,5vh,38px);letter-spacing:12px;font-weight:300;color:#fff;text-shadow:0 2px 20px rgba(0,0,0,.75)}
+#finishBanner b{display:block;font-size:clamp(64px,17vh,140px);font-weight:800;line-height:1;color:#ffd54a;text-shadow:0 4px 30px rgba(0,0,0,.8)}
