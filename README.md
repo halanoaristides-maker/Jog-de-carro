@@ -2,6 +2,19 @@
 
 Jogo de corrida arcade com **dois modos**: **🤖 Offline** contra 7 bots (sem internet, dificuldade Fácil/Normal/Difícil) e **🌐 Multiplayer** de verdade — você cria uma sala, manda o código pros amigos, e todo mundo corre junto de qualquer celular ou computador, com chat em grupo, chat individual (DM), garagem, troca de cor e moedas por posição.
 
+## Versão 13.1 — correção urgente: largada instantânea, sem falhas e sem travas
+
+Relato do Halano na 13.0: *"o jogo ficou bugado, a partida não começa"* — e o reforço: *"sem falhas e travas ao iniciar a partida, por favor"*. Causa raiz: o primeiro frame da corrida gerava **todas as texturas PBR e montava o mundo 3D de forma síncrona** (no Ultra, 13 conjuntos de até 2048px — memória e tempo demais pro iPhone) e **qualquer exceção nesse caminho matava o loop do jogo** (o próximo frame só era agendado no fim do frame atual), deixando HUD/contagem na tela e o carro parado pra sempre.
+
+Correções:
+
+- **Pré-aquecimento no menu:** texturas PBR (uma a uma, em tempo ocioso), montagem do mundo do circuito e compilação dos shaders (cena + pós-processamento) acontecem **antes do clique de correr** — ao abrir o jogo, trocar de circuito, trocar preset ou entrar numa sala. No caminho do botão não há nada pesado síncrono.
+- **Largada que nunca espera gráfico:** se o mundo 3D ainda não estiver pronto (ou falhar), a corrida começa **na hora** no visual simples (fallback 2D) e o 3D entra sozinho quando ficar pronto, sem engasgo.
+- **Loop que nunca morre:** cada frame roda protegido; um erro de renderização degrada o visual (aviso amigável na tela) em vez de congelar a partida. **Watchdog de largada:** contagem offline/solo que estoura o tempo larga a corrida de qualquer jeito; no multiplayer, o `race_start` garante o loop vivo.
+- **Fallbacks em tudo:** PBR que falha vira textura simples; pós-processamento com detecção real de suporte (WebGL2/MSAA fora do celular, teto de resolução do alvo, erro de GL detectado e pós desligado); reflexo dinâmico (CubeCamera) e showroom protegidos; contexto WebGL perdido cai pro 2D e o restaurado re-prepara o 3D.
+- **Memória sob controle no celular:** textura PBR com teto de 1024px em aparelho de toque (2048 só no desktop), normal/roughness menores e cache de texturas com teto apertado.
+- Testado em harness headless com o fluxo completo (clique → contagem → largada → corrida) offline, solo e multiplayer, nos presets Básico/Alto/Ultra, com falhas simuladas de PBR, pós, render, CubeCamera e sem WebGL — **a partida começa em todos os cenários**, contagem visível no clique e largada nos 3s da contagem.
+
 ## Versão 13.0 — FASE 1: gráficos de verdade (PBR, carros detalhados, pós de cinema)
 
 Plano aprovado pelo Halano: o Asfalto Neon vai virar aplicativo de sucesso, sem se limitar a "só um site". A **fase 1** é o salto gráfico dentro do teto da web — **sem nenhum asset de terceiros**: tudo continua gerado por código/arte original.
