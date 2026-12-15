@@ -6,14 +6,17 @@ const CARS = [
   { id: 'impulso', name: 'Impulso Sedan',  price: 900,   top: 252, accel: 68 },
   { id: 'falcao',  name: 'Falcão GT',      price: 2200,  top: 272, accel: 74 },
   { id: 'tempest', name: 'Tempestade R',   price: 4500,  top: 292, accel: 80 },
+  { id: 'cometa',  name: 'Cometa S',       price: 6200,  top: 303, accel: 84 },
   { id: 'vortex',  name: 'Vórtex V10',     price: 8000,  top: 312, accel: 87 },
   { id: 'aurora',  name: 'Aurora Hyper GT',price: 14000, top: 335, accel: 95 },
+  { id: 'eclipse', name: 'Eclipse Neon X', price: 19500, top: 348, accel: 101 },
 ];
 const COLORS = ['#ff2e88','#00e5ff','#ffd54a','#7c4dff','#00e676','#ff5722','#ffffff','#111111','#2979ff','#e040fb','#76ff03'];
 const PRIZES = [800, 600, 450, 350, 250, 180, 120, 80];
 const MAPS = [
   { id: 'cidade', name: 'Cidade Europeia ao Entardecer', icon: '🌆🏛️', desc: 'Prédios clássicos, letreiros neon, paralelepípedo e pôr do sol.' },
   { id: 'costa', name: 'Costa Ensolarada', icon: '🏖️🌴', desc: 'Dia de sol, mar azul, praia, palmeiras, montanhas e ponte.' },
+  { id: 'neon', name: 'Noite Neon', icon: '🌃💜', desc: 'Cidade à noite: lua, estrelas, letreiros acesos e asfalto brilhando em ciano e rosa.' },
 ];
 
 // ---------- estado salvo ----------
@@ -40,7 +43,7 @@ function renderGarage() {
     const owned = save.owned.includes(c.id);
     return `<div class="car ${save.car === c.id ? 'sel' : ''}" data-car="${c.id}">
       <img class="carIcon" data-icon-car="${c.id}" alt="">
-      <div class="carInfo"><b>${c.name}</b><small>Top ${c.top} km/h</small>
+      <div class="carInfo"><b>${c.name}</b><small>Top ${c.top} km/h · acel. ${c.accel}</small>
       <span class="price">${owned ? (save.car === c.id ? '✅ Em uso' : 'Usar') : '🪙 ' + c.price.toLocaleString('pt-BR')}</span></div></div>`;
   }).join('');
   document.querySelectorAll('.car').forEach(el => el.onclick = () => {
@@ -177,6 +180,7 @@ function startCheckout(pack) {
 }
 renderShop();
 $('startBtn').onclick = () => send({ type: 'start_race' });
+$('soloBtn').onclick = () => startSolo();
 $('leaveBtn').onclick = () => send({ type: 'leave_room' });
 
 function chatLine(html, cls) { const d = document.createElement('div'); if (cls) d.className = cls; d.innerHTML = html; $('chatLog').appendChild(d); $('chatLog').scrollTop = 1e9; }
@@ -283,7 +287,7 @@ for (const [id, k] of [['btnLeft','left'],['btnRight','right'],['btnBrake','brak
   el.addEventListener('contextmenu', e => e.preventDefault());
 }
 
-let racing = false, countdownOn = false;
+let racing = false, countdownOn = false, brakingNow = false, soloMode = false;
 const me = { progress: 0, speed: 0, lane: 0, nitro: 50, tilt: 0, steerVel: 0 };
 let traffic = [], lastT = 0, sendTimer = 0, finishedSent = false;
 let raceStartAt = 0, raceElapsed = 0, shake = 0, fovKick = 0;
@@ -357,9 +361,11 @@ function carSprite(color, variant) {
   const g = c.getContext('2d');
   const cx = W / 2, base = H * 0.88; // linha do chão
   const dark = shade(color, -0.45), darker = shade(color, -0.68), light = shade(color, 0.35), lighter = shade(color, 0.62);
-  const wingH = [0.30, 0.38, 0.24, 0.44][variant % 4];      // altura do aerofólio
+  const wingH = [0.30, 0.38, 0.24, 0.44, 0.34, 0.48, 0.27, 0.52][variant % 8]; // altura do aerofólio
   const stripe = variant % 2 === 0;                          // faixa central
-  const accent = ['#00e5ff', '#ffd54a', '#ff2e88', '#ffffff'][variant % 4];
+  const twinStripe = variant >= 6;                           // faixa dupla (modelos novos de topo)
+  const ledBar = variant >= 5;                               // barra de LED inteira atrás
+  const accent = ['#00e5ff', '#ffd54a', '#ff2e88', '#ffffff', '#76ff03', '#e040fb', '#40c4ff', '#ffea00'][variant % 8];
 
   // sombra projetada
   let grad = g.createRadialGradient(cx, base, 10, cx, base, W * 0.46);
@@ -417,6 +423,17 @@ function carSprite(color, variant) {
     g.restore();
   }
 
+  if (twinStripe) { // faixa dupla esportiva
+    g.save(); g.clip(body);
+    g.fillStyle = 'rgba(10,10,16,.88)';
+    for (const sd of [-1, 1]) {
+      g.beginPath();
+      g.moveTo(cx + sd * W * 0.045, base - H * 0.56); g.lineTo(cx + sd * W * 0.105, base - H * 0.56);
+      g.lineTo(cx + sd * W * 0.13, base); g.lineTo(cx + sd * W * 0.055, base); g.closePath(); g.fill();
+    }
+    g.fillStyle = accent; g.fillRect(cx - W * 0.006, base - H * 0.56, W * 0.012, H * 0.56);
+    g.restore();
+  }
   // entradas de ar laterais
   for (const s of [-1, 1]) {
     g.fillStyle = 'rgba(5,5,10,.88)';
@@ -454,6 +471,13 @@ function carSprite(color, variant) {
   g.beginPath();
   g.moveTo(cx - W * 0.012, base - H * 0.86); g.lineTo(cx + W * 0.012, base - H * 0.86);
   g.lineTo(cx + W * 0.03, base - H * 0.76); g.lineTo(cx - W * 0.03, base - H * 0.76); g.closePath(); g.fill();
+  if (variant >= 4) { // tomada de ar no teto (modelos novos)
+    g.fillStyle = darker;
+    g.beginPath(); g.roundRect(cx - W * 0.045, base - H * 0.885, W * 0.09, H * 0.055, 7); g.fill();
+    g.fillStyle = 'rgba(5,8,16,.9)';
+    g.beginPath(); g.roundRect(cx - W * 0.032, base - H * 0.878, W * 0.064, H * 0.032, 5); g.fill();
+    g.fillStyle = accent; g.fillRect(cx - W * 0.045, base - H * 0.838, W * 0.09, 3);
+  }
   // espelhos
   for (const s of [-1, 1]) {
     g.fillStyle = dark;
@@ -506,6 +530,11 @@ function carSprite(color, variant) {
     g.closePath(); g.fill();
   }
   g.restore();
+  if (ledBar) { // barra de LED ligando as lanternas
+    g.save(); g.shadowColor = '#ff1e3c'; g.shadowBlur = 18;
+    g.fillStyle = '#ff2445'; g.fillRect(cx - W * 0.13, base - H * 0.378, W * 0.26, H * 0.028);
+    g.restore();
+  }
   g.fillStyle = 'rgba(255,255,255,.75)'; // núcleo brilhante
   for (const s of [-1, 1]) g.fillRect(Math.min(cx + s * W * 0.13, cx + s * W * 0.39), base - H * 0.365, W * 0.26, 3.5);
 
@@ -543,7 +572,7 @@ function carIconURL(carId, color) {
   const idx = Math.max(0, CARS.findIndex(c => c.id === carId));
   const col = /^#[0-9a-f]{6}$/i.test(color || '') ? color : COLORS[0];
   const key = carId + '|' + col;
-  if (!carIconCache.has(key)) carIconCache.set(key, carSprite(col, idx % 4).toDataURL());
+  if (!carIconCache.has(key)) carIconCache.set(key, carSprite(col, idx).toDataURL());
   return carIconCache.get(key);
 }
 function fillCarIcons() {
@@ -573,6 +602,9 @@ function drawCarSprite(x, yGround, w, color, variant, tilt, label, labelColor, s
   // sombra projetada no chão (volume/ancoragem 3D, uma elipse barata)
   ctx.fillStyle = 'rgba(5,5,18,.38)';
   ctx.beginPath(); ctx.ellipse(x + w * 0.03, yGround + h * 0.015, w * 0.47, h * 0.085, 0, 0, 7); ctx.fill();
+  ctx.globalAlpha = currentMap === 'neon' ? 0.55 : 0.22;
+  ctx.drawImage(tailGlowSprite, x - w * 0.52, yGround - h * 0.62, w * 1.04, h * 0.72);
+  ctx.globalAlpha = 1;
   ctx.save();
   ctx.translate(x, yGround);
   if (tilt) ctx.rotate(tilt); // rolagem da carroceria nas curvas/trocas de faixa
@@ -614,6 +646,34 @@ const cloudSprite = (() => {
   }
   g.fillStyle = 'rgba(190,210,235,.35)';
   g.beginPath(); g.ellipse(165, 102, 105, 16, 0, 0, 7); g.fill();
+  return c;
+})();
+function tintedCloud(top, bottom) { // nuvem tingida 1x (pôr do sol / noite)
+  const c = document.createElement('canvas'); c.width = 320; c.height = 130;
+  const g = c.getContext('2d');
+  g.drawImage(cloudSprite, 0, 0);
+  g.globalCompositeOperation = 'source-in';
+  const grad = g.createLinearGradient(0, 0, 0, 130);
+  grad.addColorStop(0, top); grad.addColorStop(1, bottom);
+  g.fillStyle = grad; g.fillRect(0, 0, 320, 130);
+  return c;
+}
+const cloudSunset = tintedCloud('#ffd9c4', '#c97ba8');
+const cloudNight = tintedCloud('#4a5488', '#232a4d');
+const tailGlowSprite = (() => { // brilho das lanternas (pré-renderizado)
+  const c = document.createElement('canvas'); c.width = c.height = 96;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(48, 48, 2, 48, 48, 48);
+  grad.addColorStop(0, 'rgba(255,60,80,.80)'); grad.addColorStop(1, 'rgba(255,30,60,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 96, 96);
+  return c;
+})();
+const underglowSprite = (() => { // neon sob o carro do jogador
+  const c = document.createElement('canvas'); c.width = 256; c.height = 96;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(128, 48, 4, 128, 48, 126);
+  grad.addColorStop(0, 'rgba(0,229,255,.55)'); grad.addColorStop(0.55, 'rgba(255,46,136,.28)'); grad.addColorStop(1, 'rgba(255,46,136,0)');
+  g.fillStyle = grad; g.beginPath(); g.ellipse(128, 48, 126, 46, 0, 0, 7); g.fill();
   return c;
 })();
 // textura de asfalto (ruído) pré-renderizada
@@ -869,7 +929,7 @@ function startCountdown(sec) {
     at: 250 + i * 155 + Math.random() * 80,
     lane: (Math.random() * 2 - 1) * 1.1,
     color: COLORS[(i * 3 + 1) % COLORS.length],
-    variant: i % 4,
+    variant: i % 8,
     speed: 70 + Math.random() * 50,
     passed: false,
   }));
@@ -888,6 +948,30 @@ function startCountdown(sec) {
   requestAnimationFrame(loop);
 }
 function beginRace() { countdownOn = false; racing = true; lastT = performance.now(); raceStartAt = performance.now(); }
+function startSolo() { // treino solo contra o relógio (sem sala, não mexe no multiplayer)
+  if (roomCode || racing || countdownOn) return;
+  save.name = $('name').value.trim() || save.name || 'Piloto'; persist();
+  soloMode = true; currentMap = save.map; raceLength = 4200; renderMaps();
+  startCountdown(3);
+  setTimeout(() => { if (soloMode) beginRace(); }, 3000);
+}
+function showSoloResults() {
+  const timeMs = raceElapsed;
+  const prevBest = save.bestSolo || null;
+  const isRecord = !prevBest || timeMs < prevBest;
+  if (isRecord) save.bestSolo = Math.round(timeMs);
+  const prize = 200 + (isRecord && prevBest ? 300 : 0);
+  save.coins += prize; persist();
+  engineStop(); setMusicMode('menu'); sfxFanfare(); setTimeout(sfxCoin, 650);
+  $('results').innerHTML = `<h2>⏱️ Contra o relógio</h2>` +
+    `<div>Seu tempo: <b>${fmtTime(timeMs)}</b>${isRecord ? ' 🏆 novo recorde!' : ''}</div>` +
+    (prevBest && !isRecord ? `<div>Seu recorde: ${fmtTime(prevBest)}</div>` : '') +
+    `<div style="color:#ffd54a">Você ganhou 🪙 ${prize} moedas pelo treino!</div>` +
+    `<button class="primary" style="width:auto" onclick="document.getElementById('results').classList.add('hidden')">Voltar ao menu</button>`;
+  $('results').classList.remove('hidden');
+  $('hud').classList.add('hidden'); $('touch').classList.add('hidden');
+  soloMode = false; exitRaceMode(); draw(false);
+}
 
 function myPlace() {
   let place = 1;
@@ -973,6 +1057,7 @@ function loop(t) {
     const top = car.top + (usingNitro ? 55 : 0);
     if (usingNitro) me.nitro = Math.max(0, me.nitro - 32 * dt); else me.nitro = Math.min(100, me.nitro + 4 * dt);
     const braking = keys['arrowdown'] || keys['s'] || touch.brake;
+    brakingNow = !!braking;
     if (braking) me.speed = Math.max(0, me.speed - 150 * dt);
     else me.speed = Math.min(top, me.speed + car.accel * dt * (1 - me.speed / (top * 1.25)));
     const steer = (keys['arrowleft'] || keys['a'] || touch.left ? -1 : 0) + (keys['arrowright'] || keys['d'] || touch.right ? 1 : 0);
@@ -1039,9 +1124,11 @@ function loop(t) {
     sendTimer += dt;
     if (sendTimer > 0.1) { sendTimer = 0; send({ type: 'state', progress: me.progress, speed: me.speed, lane: me.lane }); }
     if (me.progress >= raceLength && !finishedSent) {
-      finishedSent = true; racing = false; send({ type: 'finish' });
+      finishedSent = true; racing = false;
       spawnPopup('CHEGADA! 🏁', '#ffd54a');
       spawnFirework(W, H); spawnFirework(W, H); spawnFirework(W, H);
+      if (soloMode) setTimeout(showSoloResults, 700);
+      else send({ type: 'finish' });
     }
   }
   if (countdownOn) engineUpdate(60);
@@ -1176,6 +1263,14 @@ const buildingSprites = (() => {
         g.closePath(); g.fill();
       }
     }
+    if (v % 3 === 0) { // antena com luzinha no topo
+      g.strokeStyle = '#3a2c30'; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(W * 0.72, 30); g.lineTo(W * 0.72, -2); g.stroke();
+      g.fillStyle = '#ff3355'; g.beginPath(); g.arc(W * 0.72, 0, 4, 0, 7); g.fill();
+    } else if (v % 3 === 1) { // caixa d'água no telhado
+      g.fillStyle = '#6d4c41'; g.fillRect(W * 0.16, 2, 34, 30);
+      g.fillStyle = '#4e342e'; g.beginPath(); g.moveTo(W * 0.16 - 3, 4); g.lineTo(W * 0.16 + 17, -8); g.lineTo(W * 0.16 + 37, 4); g.closePath(); g.fill();
+    }
     // letreiro neon vertical genérico
     const [word, neon] = NEON_SIGNS[v % NEON_SIGNS.length];
     const signX = v % 2 ? W - 34 : 8;
@@ -1192,10 +1287,10 @@ const buildingSprites = (() => {
   return out;
 })();
 
-function drawSkyline(W, horizon, curve) {
+function drawSkyline(W, horizon, curve, neon) {
   // skyline europeu: cúpulas, torres e telhados em silhueta contra o pôr do sol
   const off = (me.progress * 0.35 - curve * 0.3) % 190;
-  ctx.fillStyle = 'rgba(52,42,78,.88)';
+  ctx.fillStyle = neon ? 'rgba(16,18,44,.96)' : 'rgba(52,42,78,.88)';
   for (let i = -1; i < Math.ceil(W / 190) + 1; i++) {
     const seg = Math.floor(me.progress * 0.35 / 190) + i;
     const x = i * 190 - off, hgt = horizon * (0.30 + hash(seg * 3) * 0.34), bw = 120 + hash(seg * 7) * 60;
@@ -1217,11 +1312,11 @@ function drawSkyline(W, horizon, curve) {
       ctx.moveTo(x - 6, horizon - hgt); ctx.lineTo(x + bw / 2, horizon - hgt - horizon * 0.16);
       ctx.lineTo(x + bw + 6, horizon - hgt); ctx.closePath(); ctx.fill();
     }
-    ctx.fillStyle = 'rgba(255,205,120,.9)'; // janelinhas acesas
+    ctx.fillStyle = neon ? 'rgba(255,224,150,1)' : 'rgba(255,205,120,.9)'; // janelinhas acesas
     for (let wn = 0; wn < 9; wn++)
-      if (hash(seg * 41 + wn) > 0.45)
+      if (hash(seg * 41 + wn) > (neon ? 0.25 : 0.45))
         ctx.fillRect(x + 10 + hash(seg * 13 + wn * 3) * (bw - 22), horizon - hgt + 12 + hash(seg * 17 + wn) * (hgt - 26), 3.4, 5);
-    ctx.fillStyle = 'rgba(52,42,78,.88)';
+    ctx.fillStyle = neon ? 'rgba(16,18,44,.96)' : 'rgba(52,42,78,.88)';
   }
   // rio com ponte de arcos ao fundo (trecho em parallax)
   const cyc = W * 1.6;
@@ -1389,6 +1484,7 @@ function pushDrawable(kind, dist, extra) {
 }
 function draw(usingNitro) {
   const costa = currentMap === 'costa';
+  const neon = currentMap === 'neon';
   const W = canvas.width, H = canvas.height;
   if (!W || !H) return;
   const speedK = clamp(me.speed / 320, 0, 1);
@@ -1417,9 +1513,10 @@ function draw(usingNitro) {
   }
 
   // ----- céu de pôr do sol -----
-  let grad = cachedGrad(`sky|${costa}|${H}`, () => {
+  let grad = cachedGrad(`sky|${currentMap}|${H}`, () => {
     const g2 = ctx.createLinearGradient(0, 0, 0, horizon * 1.25);
-    if (costa) { g2.addColorStop(0, '#29b6f6'); g2.addColorStop(0.55, '#81d4fa'); g2.addColorStop(1, '#e1f5fe'); }
+    if (neon) { g2.addColorStop(0, '#05071f'); g2.addColorStop(0.45, '#141b4d'); g2.addColorStop(0.78, '#3d1e63'); g2.addColorStop(1, '#7a2a72'); }
+    else if (costa) { g2.addColorStop(0, '#29b6f6'); g2.addColorStop(0.55, '#81d4fa'); g2.addColorStop(0.88, '#e1f5fe'); g2.addColorStop(1, '#fff3d6'); }
     else {
       g2.addColorStop(0, '#2b3a7a'); g2.addColorStop(0.38, '#7a4a8f');
       g2.addColorStop(0.68, '#e56a7a'); g2.addColorStop(0.88, '#ff9d5c'); g2.addColorStop(1, '#ffd98a');
@@ -1427,26 +1524,58 @@ function draw(usingNitro) {
     return g2;
   });
   ctx.fillStyle = grad; ctx.fillRect(-48, -48, W + 96, horizon + 14);
-  // sol com glow
-  const sunX = W * 0.72 - curve * 0.25, sunY = costa ? horizon * 0.30 : horizon * 0.82;
-  ctx.globalAlpha = 0.95;
+  if (neon) { // estrelas fixas (posições por hash, sem alocação)
+    ctx.fillStyle = '#dfe9ff';
+    for (let i = 0; i < 52; i++) {
+      const sx = hash(i * 17 + 3) * W, sy = hash(i * 29 + 7) * horizon * 0.72;
+      ctx.globalAlpha = 0.35 + hash(i * 7) * 0.6;
+      const sz = hash(i * 11) > 0.85 ? 2.4 : 1.4;
+      ctx.fillRect(sx, sy, sz, sz);
+    }
+    ctx.globalAlpha = 1;
+  }
+  // sol (ou lua, na Noite Neon) com glow
+  const sunX = W * 0.72 - curve * 0.25, sunY = costa ? horizon * 0.30 : neon ? horizon * 0.34 : horizon * 0.82;
+  ctx.globalAlpha = neon ? 0.55 : 0.95;
   ctx.drawImage(glowSprite, sunX - H * 0.30, sunY - H * 0.30, H * 0.60, H * 0.60); // glow pré-renderizado
   ctx.globalAlpha = 1;
-  ctx.fillStyle = '#fffbe8';
-  ctx.beginPath(); ctx.arc(sunX, sunY, H * 0.038, 0, 7); ctx.fill();
+  ctx.fillStyle = neon ? '#f4f1de' : '#fffbe8';
+  ctx.beginPath(); ctx.arc(sunX, sunY, H * (neon ? 0.045 : 0.038), 0, 7); ctx.fill();
+  if (neon) { // crateras da lua
+    ctx.fillStyle = 'rgba(190,190,205,.5)';
+    for (const [ox, oy, r] of [[-0.012, -0.008, 0.010], [0.014, 0.012, 0.008], [0.004, -0.02, 0.006]]) {
+      ctx.beginPath(); ctx.arc(sunX + ox * H, sunY + oy * H, r * H, 0, 7); ctx.fill();
+    }
+  } else if (!costa) { // núcleo quente do pôr do sol
+    ctx.fillStyle = 'rgba(255,190,110,.85)';
+    ctx.beginPath(); ctx.arc(sunX, sunY, H * 0.026, 0, 7); ctx.fill();
+  }
+  if (!neon) { // passarinhos ao longe (2 arcos por ave, baratíssimo)
+    ctx.strokeStyle = costa ? 'rgba(20,60,90,.55)' : 'rgba(40,26,60,.6)';
+    ctx.lineWidth = Math.max(1.2, H * 0.0028); ctx.lineCap = 'round';
+    const flap = Math.sin(performance.now() / 180) * H * 0.006;
+    for (let i = 0; i < 5; i++) {
+      const bx = ((hash(i * 23) * 1.3 - me.progress * 0.00002 * (1 + i % 3)) % 1.3 + 1.3) % 1.3 * W - W * 0.15;
+      const by = horizon * (0.16 + hash(i * 7) * 0.3), bs = H * (0.014 + hash(i * 3) * 0.01);
+      ctx.beginPath();
+      ctx.moveTo(bx - bs, by + flap); ctx.quadraticCurveTo(bx - bs * 0.4, by - bs * 0.5, bx, by);
+      ctx.quadraticCurveTo(bx + bs * 0.4, by - bs * 0.5, bx + bs, by + flap);
+      ctx.stroke();
+    }
+  }
   // nuvens em parallax
   for (let i = 0; i < 6; i++) {
     const speed = 0.000012 * (1 + (i % 3));
     let fx = (hash(i * 13 + 2) * 1.35 - me.progress * speed) % 1.35;
     if (fx < 0) fx += 1.35;
     const cw = W * (0.16 + hash(i * 7) * 0.17), ch = cw * 0.40;
-    ctx.globalAlpha = 0.38 + hash(i * 3) * 0.30;
-    ctx.drawImage(cloudSprite, fx * W - cw * 0.6 - curve * 0.12 * (i % 3), horizon * (0.05 + hash(i * 11) * 0.42), cw, ch);
+    ctx.globalAlpha = (neon ? 0.30 : 0.42) + hash(i * 3) * 0.30;
+    ctx.drawImage(neon ? cloudNight : costa ? cloudSprite : cloudSunset, fx * W - cw * 0.6 - curve * 0.12 * (i % 3), horizon * (0.05 + hash(i * 11) * 0.42), cw, ch);
   }
   ctx.globalAlpha = 1;
   // montanhas em 2 camadas de parallax (profundidade atrás da cidade/praia)
   for (const layer of [{ f: 0.10, amp: 0.30, a: 0.35 }, { f: 0.22, amp: 0.20, a: 0.55 }]) {
-    ctx.fillStyle = costa ? `rgba(46,125,50,${layer.a})` : `rgba(58,44,92,${layer.a})`;
+    ctx.fillStyle = costa ? `rgba(46,125,50,${layer.a})` : neon ? `rgba(20,22,58,${layer.a + 0.15})` : `rgba(58,44,92,${layer.a})`;
     ctx.beginPath(); ctx.moveTo(-48, horizon);
     const step = W / 7, offM = (me.progress * layer.f) % step, seg0 = Math.floor(me.progress * layer.f / step);
     for (let i = 0; i <= 8; i++) {
@@ -1463,17 +1592,27 @@ function draw(usingNitro) {
     ctx.fillStyle = grad; ctx.fillRect(-48, horizon * 0.86, W + 96, horizon * 0.14 + 2);
     ctx.fillStyle = 'rgba(255,255,255,.5)';
     for (let i = 0; i < 8; i++) ctx.fillRect(hash(i * 7 + Math.floor(me.progress / 60)) * W, horizon * (0.88 + hash(i * 3) * 0.10), W * 0.03, 2);
+    for (let i = 0; i < 3; i++) { // veleiros no mar (parallax lento)
+      const bx = ((hash(i * 19 + 1) * 1.25 - me.progress * 0.000015) % 1.25 + 1.25) % 1.25 * W - W * 0.12;
+      const by = horizon * (0.905 + i * 0.028), bs = H * (0.020 + i * 0.006);
+      ctx.fillStyle = 'rgba(255,255,255,.92)';
+      ctx.beginPath(); ctx.moveTo(bx, by - bs * 1.5); ctx.lineTo(bx, by); ctx.lineTo(bx + bs * 0.85, by); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(230,240,250,.85)';
+      ctx.beginPath(); ctx.moveTo(bx - bs * 0.12, by - bs * 1.25); ctx.lineTo(bx - bs * 0.12, by); ctx.lineTo(bx - bs * 0.7, by); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#37474f'; ctx.fillRect(bx - bs * 0.75, by, bs * 1.7, bs * 0.22);
+    }
     for (const [fx, fh, col] of [[0.08, 0.34, '#66bb6a'], [0.30, 0.46, '#43a047'], [0.82, 0.40, '#558b2f'], [0.98, 0.30, '#66bb6a']]) {
       ctx.fillStyle = col; ctx.beginPath();
       const mx = W * fx - curve * 0.3;
       ctx.moveTo(mx - W * 0.16, horizon); ctx.lineTo(mx, horizon - horizon * fh); ctx.lineTo(mx + W * 0.16, horizon);
       ctx.closePath(); ctx.fill();
     }
-  } else drawSkyline(W, horizon, curve);
+  } else drawSkyline(W, horizon, curve, neon);
   // chão: praça ao entardecer (cidade) ou areia/grama (costa)
-  grad = cachedGrad(`ground|${costa}|${H}`, () => {
+  grad = cachedGrad(`ground|${currentMap}|${H}`, () => {
     const g2 = ctx.createLinearGradient(0, horizon, 0, H);
-    if (costa) { g2.addColorStop(0, '#ffe0b2'); g2.addColorStop(0.35, '#a5d6a7'); g2.addColorStop(1, '#558b2f'); }
+    if (neon) { g2.addColorStop(0, '#2a2350'); g2.addColorStop(0.4, '#1b1740'); g2.addColorStop(1, '#0d0b26'); }
+    else if (costa) { g2.addColorStop(0, '#ffe0b2'); g2.addColorStop(0.35, '#a5d6a7'); g2.addColorStop(1, '#558b2f'); }
     else { g2.addColorStop(0, '#8a6a72'); g2.addColorStop(0.35, '#6b5266'); g2.addColorStop(1, '#3d3249'); }
     return g2;
   });
@@ -1482,14 +1621,14 @@ function draw(usingNitro) {
   for (let i = 0; i < 8; i++) {
     const p = Math.pow(((i + (me.progress % 30) / 30) / 8), 2.1);
     const y = horizon + p * (H - horizon);
-    ctx.fillStyle = i % 2 ? 'rgba(255,190,150,.06)' : 'rgba(20,10,40,.10)';
+    ctx.fillStyle = neon ? (i % 2 ? 'rgba(0,229,255,.05)' : 'rgba(255,46,136,.05)') : i % 2 ? 'rgba(255,190,150,.06)' : 'rgba(20,10,40,.10)';
     ctx.fillRect(-48, y, W + 96, Math.max(1, p * H * 0.028));
   }
 
   // neblina de profundidade no horizonte (gradiente em cache)
-  ctx.fillStyle = cachedGrad(`fog|${costa}|${Math.round(H)}|${Math.round(horizon)}`, () => {
+  ctx.fillStyle = cachedGrad(`fog|${currentMap}|${Math.round(H)}|${Math.round(horizon)}`, () => {
     const g2 = ctx.createLinearGradient(0, horizon - H * 0.07, 0, horizon + H * 0.10);
-    const rgb = costa ? '225,245,254' : '255,190,150';
+    const rgb = costa ? '225,245,254' : neon ? '150,120,255' : '255,190,150';
     g2.addColorStop(0, `rgba(${rgb},0)`); g2.addColorStop(0.45, `rgba(${rgb},.38)`); g2.addColorStop(1, `rgba(${rgb},0)`);
     return g2;
   });
@@ -1543,14 +1682,14 @@ function draw(usingNitro) {
     const distMid = VIEW * (1 - Math.pow((p0 + p1) / 2, 1 / 2.35));
     const segIdx = Math.floor((me.progress + distMid) / 14);
     // calçadas de pedra dos dois lados
-    trap(a.cx - a.half * 1.30, a.cx + a.half * 1.30, b.cx - b.half * 1.30, b.cx + b.half * 1.30, costa ? (segIdx % 2 ? '#ffe8c2' : '#f7d9a0') : (segIdx % 2 ? '#9b8b84' : '#8d7d78'));
+    trap(a.cx - a.half * 1.30, a.cx + a.half * 1.30, b.cx - b.half * 1.30, b.cx + b.half * 1.30, costa ? (segIdx % 2 ? '#ffe8c2' : '#f7d9a0') : neon ? (segIdx % 2 ? '#3a3468' : '#322c5c') : (segIdx % 2 ? '#9b8b84' : '#8d7d78'));
     // zebra vermelha/branca
-    const zebra = segIdx % 2 ? '#e53935' : '#f5f5f5';
+    const zebra = neon ? (segIdx % 2 ? '#ff2e88' : '#00e5ff') : segIdx % 2 ? '#e53935' : '#f5f5f5';
     trap(a.cx - a.half * 1.08, a.cx - a.half, b.cx - b.half * 1.08, b.cx - b.half, zebra);
     trap(a.cx + a.half, a.cx + a.half * 1.08, b.cx + a.half, b.cx + b.half * 1.08, zebra);
     // trechos de paralelepípedo alternando com asfalto molhado
-    const cobble = !costa && Math.floor((me.progress + distMid) / 380) % 2 === 1;
-    trap(a.cx - a.half, a.cx + a.half, b.cx - b.half, b.cx + b.half, cobble ? '#4a3f42' : costa ? (segIdx % 2 ? '#3a4152' : '#333a4a') : (segIdx % 2 ? '#2c2f3d' : '#262936'));
+    const cobble = currentMap === 'cidade' && Math.floor((me.progress + distMid) / 380) % 2 === 1;
+    trap(a.cx - a.half, a.cx + a.half, b.cx - b.half, b.cx + b.half, cobble ? '#4a3f42' : costa ? (segIdx % 2 ? '#3a4152' : '#333a4a') : neon ? (segIdx % 2 ? '#1d2140' : '#181c36') : (segIdx % 2 ? '#2c2f3d' : '#262936'));
     ctx.save(); ctx.globalAlpha = cobble ? 0.85 : 0.45;
     trap(a.cx - a.half, a.cx + a.half, b.cx - b.half, b.cx + b.half, cobble ? cobblePattern : roadPattern);
     ctx.restore();
@@ -1565,9 +1704,10 @@ function draw(usingNitro) {
   // brilho/reflexo sobre o asfalto
   {
     const top = geom(0, _top), bot = geom(1, _bot);
-    grad = cachedGrad(`shine|${costa}|${H}`, () => {
+    grad = cachedGrad(`shine|${currentMap}|${H}`, () => {
       const g2 = ctx.createLinearGradient(0, horizon, 0, H);
-      if (costa) { g2.addColorStop(0, 'rgba(255,255,255,.20)'); g2.addColorStop(1, 'rgba(20,40,60,.08)'); }
+      if (neon) { g2.addColorStop(0, 'rgba(120,90,255,.30)'); g2.addColorStop(0.45, 'rgba(0,229,255,.10)'); g2.addColorStop(1, 'rgba(4,4,20,.22)'); }
+      else if (costa) { g2.addColorStop(0, 'rgba(255,255,255,.20)'); g2.addColorStop(1, 'rgba(20,40,60,.08)'); }
       else { g2.addColorStop(0, 'rgba(255,170,120,.34)'); g2.addColorStop(0.4, 'rgba(255,150,170,.10)'); g2.addColorStop(1, 'rgba(10,8,30,.20)'); }
       return g2;
     });
@@ -1575,6 +1715,14 @@ function draw(usingNitro) {
     ctx.moveTo(top.cx - top.half, horizon); ctx.lineTo(top.cx + top.half, horizon);
     ctx.lineTo(bot.cx + bot.half, H); ctx.lineTo(bot.cx - bot.half, H);
     ctx.closePath(); ctx.fill();
+    // faixas escuras de desgaste onde os pneus passam (2 polígonos, custo mínimo)
+    ctx.fillStyle = 'rgba(6,6,14,.20)';
+    for (const ln of [-0.52, 0.52]) {
+      ctx.beginPath();
+      ctx.moveTo(top.cx + (ln - 0.16) * top.half, horizon); ctx.lineTo(top.cx + (ln + 0.16) * top.half, horizon);
+      ctx.lineTo(bot.cx + (ln + 0.16) * bot.half, H); ctx.lineTo(bot.cx + (ln - 0.16) * bot.half, H);
+      ctx.closePath(); ctx.fill();
+    }
   }
 
   // reflexos tremulantes das luzes no asfalto molhado
@@ -1587,7 +1735,7 @@ function draw(usingNitro) {
     if (pr.p < 0.02) continue;
     const len = pr.p * H * 0.16, wid = Math.max(1.2, pr.p * W * 0.012);
     const cols = ['255,190,110', '255,46,136', '0,229,255', '255,213,74'];
-    ctx.fillStyle = `rgba(${cols[seg % 4]},${0.13 * pr.p})`; // sem gradiente por reflexo (caro no iPhone)
+    ctx.fillStyle = `rgba(${cols[seg % 4]},${(neon ? 0.24 : 0.13) * pr.p})`; // sem gradiente por reflexo (caro no iPhone)
     ctx.fillRect(pr.x - wid / 2 + Math.sin(performance.now() / 90 + i) * wid * 0.4, pr.y - len, wid, len * 1.4);
   }
   ctx.restore();
@@ -1600,12 +1748,12 @@ function draw(usingNitro) {
       const pA = project(Math.max(0, d0), side * 1.52, _pa), pB = project(Math.max(0, d1), side * 1.52, _pb);
       const hA = pA.p * H * 0.085, hB = pB.p * H * 0.085;
       const seg = Math.floor((me.progress + d0) / 24);
-      ctx.fillStyle = costa ? (seg % 2 ? '#eceff1' : '#cfd8dc') : (seg % 2 ? '#b9b4ac' : '#a49e96');
+      ctx.fillStyle = costa ? (seg % 2 ? '#eceff1' : '#cfd8dc') : neon ? (seg % 2 ? '#2c2a52' : '#242244') : (seg % 2 ? '#b9b4ac' : '#a49e96');
       ctx.beginPath();
       ctx.moveTo(pA.x, pA.y); ctx.lineTo(pA.x, pA.y - hA);
       ctx.lineTo(pB.x, pB.y - hB); ctx.lineTo(pB.x, pB.y);
       ctx.closePath(); ctx.fill();
-      ctx.fillStyle = costa ? (seg % 2 ? '#00acc1' : '#ffffff') : (seg % 2 ? '#e53935' : '#f5f2ec'); // faixa superior
+      ctx.fillStyle = costa ? (seg % 2 ? '#00acc1' : '#ffffff') : neon ? (seg % 2 ? '#00e5ff' : '#ff2e88') : (seg % 2 ? '#e53935' : '#f5f2ec'); // faixa superior
       ctx.beginPath();
       ctx.moveTo(pA.x, pA.y - hA); ctx.lineTo(pA.x, pA.y - hA * 0.78);
       ctx.lineTo(pB.x, pB.y - hB * 0.78); ctx.lineTo(pB.x, pB.y - hB);
@@ -1636,7 +1784,7 @@ function draw(usingNitro) {
   const finishDist = raceLength - me.progress;
   if (finishDist > -6 && finishDist < VIEW) pushDrawable('finish', finishDist);
   for (const tr of traffic) { const d = tr.at - me.progress; if (d > -12 && d < VIEW) pushDrawable('car', d, { lane: tr.lane, color: tr.color, variant: tr.variant }); }
-  for (const r of rivals.values()) { const d = r.progress - me.progress; if (d > -26 && d < VIEW) pushDrawable('car', d, { lane: r.lane, color: r.color, variant: (r.id || 0) % 4, label: r.name, rival: r }); }
+  for (const r of rivals.values()) { const d = r.progress - me.progress; if (d > -26 && d < VIEW) pushDrawable('car', d, { lane: r.lane, color: r.color, variant: Math.max(0, CARS.findIndex(c => c.id === r.car)), label: r.name, rival: r }); }
   drawables.sort((a, b) => b.dist - a.dist);
 
   for (const d of drawables) {
@@ -1645,7 +1793,7 @@ function draw(usingNitro) {
       if (costa) { // palmeiras, árvores e placas da orla
         const pr = project(Math.max(0, d.dist), d.side * 1.72, _pr);
         drawSideObject(roll < 0.55 ? 5 : roll < 0.8 ? 0 : 2, pr.x, pr.y, pr.p * H / 262, d.seg);
-      } else if (roll < 0.68) { // prédio clássico colado na calçada
+      } else if (roll < (neon ? 0.56 : 0.68)) { // prédio clássico colado na calçada
         const pr = project(Math.max(0, d.dist), d.side * 2.05, _pr);
         const bh = pr.p * H * 1.14, bw = bh * 320 / 460 * 1.55;
         if (bh > 3) {
@@ -1666,7 +1814,7 @@ function draw(usingNitro) {
           ctx.drawImage(img, pr.x - bw / 2, pr.y - bh, bw, bh);
           ctx.restore();
         }
-      } else if (roll < 0.86) { // poste de luz aceso
+      } else if (roll < (neon ? 0.92 : 0.86)) { // poste de luz aceso
         const pr = project(Math.max(0, d.dist), d.side * 1.62, _pr);
         drawSideObject(1, pr.x, pr.y, pr.p * H / 252, d.seg);
       } else { // árvore da calçada
@@ -1774,11 +1922,11 @@ function draw(usingNitro) {
     if (!isCoarse() && perfScale > 0.9) { // reflexo espelhado só no desktop/qualidade alta
       ctx.save(); ctx.globalAlpha = 0.20; ctx.globalCompositeOperation = 'lighter';
       ctx.translate(W / 2, H * 1.005); ctx.scale(1, -0.42); ctx.translate(-W / 2, -H * 1.005);
-      drawCarSprite(W / 2, H * 0.985, rw, save.color, Math.max(0, CARS.findIndex(c => c.id === save.car)) % 4, me.tilt, null);
+      drawCarSprite(W / 2, H * 0.985, rw, save.color, Math.max(0, CARS.findIndex(c => c.id === save.car)), me.tilt, null);
       ctx.restore();
     }
-    ctx.fillStyle = cachedGrad(`head|${W}|${H}`, () => { const g2 = ctx.createRadialGradient(W / 2, H * 0.86, 4, W / 2, H * 0.86, W * 0.20);
-      g2.addColorStop(0, 'rgba(255,240,200,.30)'); g2.addColorStop(1, 'rgba(255,240,200,0)'); return g2; });
+    ctx.fillStyle = cachedGrad(`head|${currentMap}|${W}|${H}`, () => { const g2 = ctx.createRadialGradient(W / 2, H * 0.86, 4, W / 2, H * 0.86, W * 0.20);
+      g2.addColorStop(0, neon ? 'rgba(255,240,200,.48)' : 'rgba(255,240,200,.30)'); g2.addColorStop(1, 'rgba(255,240,200,0)'); return g2; });
     ctx.beginPath(); ctx.ellipse(W / 2, H * 0.86, W * 0.20, H * 0.085, 0, 0, 7); ctx.fill();
     // rastros das lanternas no chão molhado
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
@@ -1790,8 +1938,22 @@ function draw(usingNitro) {
     ctx.restore();
   }
 
+  // neon sob o carro (pulsa com o nitro) — 1 drawImage pré-renderizado
+  {
+    const ugW = W * 0.245 * (1 + fovKick * 0.05 + speedK * 0.02);
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = (neon ? 0.85 : 0.45) + fovKick * 0.3;
+    ctx.drawImage(underglowSprite, W / 2 - ugW * 0.62, H * 0.955, ugW * 1.24, H * 0.075);
+    ctx.restore(); ctx.globalAlpha = 1;
+    if (brakingNow && me.speed > 20) { // luz de freio acesa
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.9;
+      for (const sd of [-1, 1])
+        ctx.drawImage(tailGlowSprite, W / 2 + sd * ugW * 0.27 - ugW * 0.17, H * 0.855, ugW * 0.34, H * 0.11);
+      ctx.restore(); ctx.globalAlpha = 1;
+    }
+  }
   // ----- meu carro -----
-  const myVariant = Math.max(0, CARS.findIndex(c => c.id === save.car)) % 4;
+  const myVariant = Math.max(0, CARS.findIndex(c => c.id === save.car));
   const speedVibe = me.speed > 200 ? (Math.random() * 2 - 1) * (me.speed - 200) / 160 * 2.2 : 0;
   const carW = W * 0.245 * (1 + fovKick * 0.05 + speedK * 0.02); // câmera perto: carro grande
   drawCarSprite(W / 2, H * 0.985 + speedVibe, carW, save.color, myVariant,
@@ -1892,7 +2054,7 @@ function draw(usingNitro) {
 }
 
 function showResults(results) {
-  racing = false; countdownOn = false;
+  racing = false; countdownOn = false; soloMode = false;
   engineStop(); setMusicMode('menu'); sfxFanfare(); setTimeout(sfxCoin, 650);
   const mine = results.find(r => r.id === myId);
   let prize = 0;
