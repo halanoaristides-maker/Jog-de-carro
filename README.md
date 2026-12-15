@@ -1,6 +1,16 @@
 # 🏎️ Asfalto Neon Multiplayer
 
-Jogo de corrida arcade estilo Asphalt, **multiplayer de verdade**: você cria uma sala, manda o código pros amigos, e todo mundo corre junto de qualquer celular ou computador, com chat em grupo, chat individual (DM), garagem, troca de cor e moedas por posição.
+Jogo de corrida arcade com **dois modos**: **🤖 Offline** contra 7 bots (sem internet, dificuldade Fácil/Normal/Difícil) e **🌐 Multiplayer** de verdade — você cria uma sala, manda o código pros amigos, e todo mundo corre junto de qualquer celular ou computador, com chat em grupo, chat individual (DM), garagem, troca de cor e moedas por posição.
+
+## Versão 3.0 — offline, batidas, obstáculos e menu novo
+
+- **Menu inicial minimalista** estilo jogos de corrida atuais: carro em destaque, título forte e dois botões grandes — **Offline** e **Multiplayer** — com as abas (Amigos, Carros, Mapa, Loja, Créditos) logo acima, sem poluir a tela.
+- **Offline contra 7 bots**: os bots aceleram, freiam nas curvas, trocam de faixa, desviam de obstáculos/trânsito, usam nitro nas retas, erram de vez em quando e disputam posição até o fim. Moedas por posição iguais às do online (1º = 800 … 8º = 80). O treino contra o relógio continua como opção menor no menu.
+- **Batidas entre carros**: encostar em bot, rival online ou trânsito empurra seu carro pro lado, derruba a velocidade, solta faíscas, treme a tela e toca o som de batida (com cooldown pra não pesar). No multiplayer a colisão é local, sem mudar o protocolo.
+- **Obstáculos na pista**: cones, tonéis, caixas, barreiras e **rampas** (passe rápido pra voar e ganhar nitro). Bater desacelera e empurra. As posições são **determinísticas por mapa** (mesma seed em todo cliente): no multiplayer todo mundo vê os mesmos obstáculos, sem tráfego extra.
+- **Nitro na pista**: garrafas azuis brilhantes coletáveis enchem a barra (+38), também determinísticas por mapa; os bots também coletam.
+- **Linha de chegada chamativa**: pórtico grande quadriculado com "🏁 CHEGADA 🏁", bandeiras ondulando, luzes piscando, fogos e chuva de confete ao cruzar.
+- **Gráficos reforçados sem pesar**: céu com gradiente mais rico e halo de atmosfera, segunda camada de nuvens em parallax, pintura metálica com flocos e reflexo do horizonte nos carros, brilho central e filetes luminosos nas bordas do asfalto, chamas de nitro dos bots e mais linhas de velocidade — tudo sprite/gradiente em cache, qualidade adaptativa mantida.
 
 ## Como jogar
 
@@ -15,7 +25,7 @@ Jogo de corrida arcade estilo Asphalt, **multiplayer de verdade**: você cria um
 
 O menu é organizado em abas grandes, tudo na horizontal:
 
-- **🏁 Jogar** — nome do piloto, criar sala, entrar com código, iniciar a partida e **treinar sozinho contra o relógio** (solo, no mapa escolhido: ganha 200 moedas por treino, +300 ao bater o próprio recorde de tempo, que fica salvo).
+- **🏁 Jogar** — menu minimalista: nome do piloto, **Offline contra 7 bots** (com dificuldade), **Multiplayer** (criar sala / entrar com código) e **contra o relógio** como opção menor (200 moedas por treino, +300 ao bater o recorde).
 - **👥 Amigos** — criar um grupo com amigos (sala) ou entrar com o código, e conversar: **chat em grupo** da sala e **conversas individuais (DM)** com cada piloto. O chat funciona dentro da sala, com quem estiver nela.
 - **🚗 Carros** — garagem completa com **8 carros**, ícone de cada um na cor escolhida, velocidade máxima, aceleração, preços e moedas. Novos na versão 2.2: **Cometa S** (🪙 6.200, top 303 km/h) e **Eclipse Neon X** (🪙 19.500, top 348 km/h, o mais rápido da garagem), cada modelo com visual próprio (aerofólio, faixa, tomada de ar no teto, barra de LED).
 - **🗺️ Mapa** — escolha do mapa da partida, com miniatura de cada um: **Cidade Europeia ao Entardecer**, **Costa Ensolarada** (dia de sol, mar, praia, palmeiras, montanhas e ponte) ou **Noite Neon** 🌃 (novo: cidade à noite com lua, estrelas, nuvens escuras, skyline com janelas acesas, zebras e barreiras em ciano/rosa, reflexos fortes no asfalto e faróis mais intensos). O mapa escolhido pelo **dono da sala** vale pra corrida de todo mundo; quem entra vê o mapa atual.
