@@ -1,4 +1,8 @@
-// Asfalto Neon 13.0 — renderizador 3D + showroom/pódio do menu (WebGL/Three.js).
+// Asfalto Neon 13.1 — renderizador 3D + showroom/pódio do menu (WebGL/Three.js).
+// v13.1 CORREÇÃO URGENTE (partida não começava): pré-aquecimento fatiado no
+// menu (texturas PBR + mundo + shaders antes do clique), nada pesado síncrono
+// no caminho da largada; se algo falhar/não estiver pronto, a corrida começa
+// no visual simples (fallback 2D) e o 3D entra depois, sem travar nem morrer.
 // v13.0 FASE 1 "gráficos de verdade": texturas PBR procedurais em alta
 // resolução (cor + normal + rugosidade gerados por código, cacheados),
 // carros com carroceria curva e muito mais detalhe, trânsito variado
@@ -55,6 +59,19 @@
   let weather = null, exposureCur = 1.0, exposureTarget = 1.0, tunnelExitAt = -99, raceClock = 0;
   // v13.0 pós-processamento de cinema (shader próprio)
   let postRT = null, postScene = null, postCam = null, postMat = null, postActive = false, postFrames = 0;
+  // v13.1 robustez: nenhuma falha de efeito pode impedir a largada
+  let postBroken = false, pbrBroken = false, cubeBroken = false, worldBrokenKey = '';
+  let lastError = '', degraded = [];
+  let prewarmQueue = [], prewarmState = { map: null, total: 0, done: 0, ready: false, queued: false };
+  let prewarmStateRef = null, buildingScheduled = false, lastRaceState = null;
+  function noteDegraded(what, err) {
+    lastError = what + (err && err.message ? ': ' + err.message : '');
+    if (!degraded.includes(what)) degraded.push(what);
+    try { console.warn('[AsfaltoNeon] degradado:', lastError); } catch (e) {}
+  }
+  const isCoarsePtr = () => { try { return matchMedia('(pointer:coarse)').matches; } catch (e) { return false; } };
+  // teto de textura no celular: 2048 x13 conjuntos estourava a memória do iPhone
+  const texSize = () => Math.min(preset().tex || 1024, isCoarsePtr() ? 1024 : 2048);
   let viaducts = [], trafficLights = [], finishGantry = null, startGantry = null;
   let playerCar = null, playerKey = '';
   const rivalCars = new Map();        // id -> {group, key, label, labelName, wheels[]}
@@ -101,7 +118,7 @@
     return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   }
   function heightToNormal(srcCanvas, strength) {
-    const maxSide = 1024; // normal em até 1024: detalhe de sobra sem travar o iPhone
+    const maxSide = 512; // v13.1 normal em até 512: 4x mais rápido de gerar, detalhe de sobra
     const scale = Math.min(1, maxSide / Math.max(srcCanvas.width, srcCanvas.height));
     const w = Math.max(2, Math.round(srcCanvas.width * scale)), h = Math.max(2, Math.round(srcCanvas.height * scale));
     const hc = document.createElement('canvas'); hc.width = w; hc.height = h;
@@ -129,7 +146,7 @@
     return out;
   }
   function roughnessCanvas(srcCanvas, base, spread, glassSmooth) {
-    const maxSide = 512;
+    const maxSide = 256; // v13.1
     const scale = Math.min(1, maxSide / Math.max(srcCanvas.width, srcCanvas.height));
     const w = Math.max(2, Math.round(srcCanvas.width * scale)), h = Math.max(2, Math.round(srcCanvas.height * scale));
     const sc = document.createElement('canvas'); sc.width = w; sc.height = h;
@@ -165,8 +182,28 @@
     return t;
   }
   // kind: asphalt|sidewalk|ground|facade|roof|rock — devolve o conjunto PBR
+  function pbrFallbackSet(kind, map) { // textura simples e barata: nunca trava a largada
+    const key = 'fallback|' + kind + '|' + map;
+    if (pbrCache.has(key)) return pbrCache.get(key);
+    const cols = { asphalt: '#35383b', sidewalk: '#a3a09a', ground: '#6a6a60', facade: '#b8b0a2', roof: '#5d5a55', rock: '#6d7d84' };
+    const mk = (fill, srgb) => {
+      const c = document.createElement('canvas'); c.width = c.height = 128;
+      const g = c.getContext('2d'); g.fillStyle = fill; g.fillRect(0, 0, 128, 128);
+      noiseOver(g, 128, 128, 500, 0.10, true);
+      return canvasTexture(c, srgb, kind !== 'facade');
+    };
+    const set = { map: mk(cols[kind] || '#888888', true), normalMap: mk('#8080ff', false),
+      roughnessMap: mk('#e6e6e6', false), size: 128, kind, fallback: true };
+    pbrCache.set(key, set);
+    return set;
+  }
   function pbrSet(kind, map, variant) {
-    const size = preset().tex || 1024;
+    if (pbrBroken) return pbrFallbackSet(kind, map);
+    try { return pbrSetReal(kind, map, variant); }
+    catch (e) { pbrBroken = true; noteDegraded('texturas PBR', e); return pbrFallbackSet(kind, map); }
+  }
+  function pbrSetReal(kind, map, variant) {
+    const size = texSize();
     const key = kind + '|' + map + '|' + (variant || 0) + '|' + size;
     if (pbrCache.has(key)) return pbrCache.get(key);
     let colorTex;
@@ -195,7 +232,7 @@
     set.map.userData.cached = true;
     if (repeat) set.map.wrapS = set.map.wrapT = THREE.RepeatWrapping;
     pbrCache.set(key, set);
-    while (pbrCache.size > 110) { // teto de memória: sai o conjunto mais antigo
+    while (pbrCache.size > 30) { // v13.1 teto de memória apertado: sai o conjunto mais antigo
       const oldKey = pbrCache.keys().next().value;
       if (oldKey === key) break;
       const old = pbrCache.get(oldKey); pbrCache.delete(oldKey);
@@ -543,14 +580,17 @@
     });
   }
   function ensureCubeCamera() {
+    if (cubeBroken) return null;
     const res = preset().cube;
     if (!res || typeof THREE.CubeCamera !== 'function' || typeof THREE.WebGLCubeRenderTarget !== 'function') return null;
     if (cubeCam && cubeRes === res) return cubeCam;
-    if (cubeRT && cubeRT.dispose) cubeRT.dispose();
-    cubeRT = new THREE.WebGLCubeRenderTarget(res, {
-      generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
-    });
-    cubeCam = new THREE.CubeCamera(0.25, 900, cubeRT);
+    try {
+      if (cubeRT && cubeRT.dispose) cubeRT.dispose();
+      cubeRT = new THREE.WebGLCubeRenderTarget(res, {
+        generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
+      });
+      cubeCam = new THREE.CubeCamera(0.25, 900, cubeRT);
+    } catch (e) { cubeBroken = true; noteDegraded('reflexo dinâmico', e); return null; }
     cubeRes = res; cubeTimer = 0;
     return cubeCam;
   }
@@ -560,7 +600,8 @@
     const cam = ensureCubeCamera();
     if (!cam || !renderer || !sceneRef) return false;
     cam.position.set(x, y, z);
-    cam.update(renderer, sceneRef);
+    try { cam.update(renderer, sceneRef); }
+    catch (e) { cubeBroken = true; noteDegraded('reflexo dinâmico', e); return false; }
     cubeUpdates++;
     return true;
   }
@@ -2206,12 +2247,77 @@
     return sp;
   }
 
+  // ---------- v13.1 pré-aquecimento no menu (largada instantânea) ----------
+  // Gera as texturas PBR uma a uma em tempo ocioso, monta o mundo do circuito
+  // e compila os shaders ANTES do clique de correr. No caminho do botão não
+  // há nada pesado síncrono: se ainda não estiver pronto, render() devolve
+  // false e o game.js larga no visual simples (2D) até o 3D ficar pronto.
+  function buildWorldSafe(state) {
+    try { buildWorld(state); return true; }
+    catch (e) {
+      noteDegraded('cenário 3D', e);
+      pbrBroken = true; builtMap = null; // tenta de novo com texturas simples
+      try { buildWorld(state); return true; }
+      catch (e2) {
+        worldBrokenKey = state.map + '|' + presetName;
+        noteDegraded('cenário 3D (fallback 2D)', e2);
+        return false;
+      }
+    }
+  }
+  function isWorldReady(map) { return !!scene && builtMap === map; }
+  function scheduleIdle(fn) {
+    try {
+      if (typeof requestIdleCallback === 'function') { requestIdleCallback(fn, { timeout: 600 }); return; }
+    } catch (e) {}
+    setTimeout(() => fn({ timeRemaining: () => 8, didTimeout: true }), 30);
+  }
+  function processPrewarm() {
+    if (!prewarmQueue.length) return;
+    const task = prewarmQueue.shift();
+    try { task(); } catch (e) { noteDegraded('pré-aquecimento', e); }
+    prewarmState.done++;
+    if (prewarmQueue.length) scheduleIdle(processPrewarm);
+    else { prewarmState.ready = true; prewarmState.queued = false; }
+  }
+  function prewarm(opts) {
+    const o = opts || {};
+    const map = o.map || (prewarmStateRef && prewarmStateRef.map) || 'cidade';
+    if (o.state) prewarmStateRef = o.state;
+    if (!supported) return false;
+    if (isWorldReady(map) && prewarmState.map === map && prewarmState.ready) return true;
+    if (prewarmState.queued && prewarmState.map === map) return true; // já na fila
+    const tasks = [];
+    const sets = [['asphalt', 0], ['asphalt', 1], ['asphalt', 2], ['sidewalk', 0], ['ground', 0],
+      ['roof', 0], ['rock', 0], ['facade', 0], ['facade', 1], ['facade', 2], ['facade', 3], ['facade', 4], ['facade', 5]];
+    for (const [kind, variant] of sets) tasks.push(() => pbrSet(kind, map, variant));
+    tasks.push(() => { // monta o mundo fora do caminho do clique
+      if (prewarmStateRef && prewarmStateRef.map === map && !isWorldReady(map)) buildWorldSafe(prewarmStateRef);
+    });
+    tasks.push(() => { // compila shaders (cena + pós) ainda no menu
+      try { if (renderer && renderer.compile && scene && camera) renderer.compile(scene, camera); } catch (e) { noteDegraded('compilação de shaders', e); }
+      try { if (ensurePost() && renderer && renderer.compile) renderer.compile(postScene, postCam); } catch (e) { postBroken = true; noteDegraded('pós-processamento', e); }
+      try { if (renderer && renderer.compile && showScene && camera) renderer.compile(showScene, camera); } catch (e) {}
+    });
+    prewarmQueue = tasks;
+    prewarmState = { map, total: tasks.length, done: 0, ready: false, queued: true };
+    scheduleIdle(processPrewarm);
+    return true;
+  }
+
   function render(state) {
     if (!supported) return false;
+    lastRaceState = state;
+    if (!isWorldReady(state.map)) {
+      // v13.1: NADA pesado síncrono na largada. Mundo ainda não pronto (ou
+      // quebrado): devolve false, o 2D assume na hora e o pré-aquecimento
+      // continua em segundo plano até o 3D poder entrar sem engasgo.
+      if (worldBrokenKey !== state.map + '|' + presetName) prewarm({ map: state.map, state });
+      return false;
+    }
     const now = performance.now();
     const dt = clamp((now - lastRenderAt) / 1000 || 0.016, 0.001, 0.05);
     lastRenderAt = now;
-    if (builtMap !== state.map || !scene) buildWorld(state);
     const theme = THEMES[state.map] || THEMES.cidade;
     const me = state.me;
 
@@ -2573,18 +2679,29 @@
   // letreiros), vinheta de lente, grão de filme sutil, aberração cromática
   // mínima nas bordas em alta velocidade, FXAA e profundidade de campo leve
   // (tilt-shift) no showroom/pódio. Básico desliga tudo e renderiza direto.
+  function effectiveMsaa() {
+    // MSAA em render target só com WebGL2 de verdade e fora do celular:
+    // no Safari/iPhone isso pode gerar framebuffer incompleto/tela preta.
+    if (!preset().msaa || isCoarsePtr()) return 0;
+    if (!renderer || !renderer.capabilities || !renderer.capabilities.isWebGL2) return 0;
+    return preset().msaa;
+  }
   function ensurePost() {
-    if (!preset().post || typeof THREE.WebGLRenderTarget !== 'function' || typeof THREE.ShaderMaterial !== 'function') return false;
+    if (postBroken || !preset().post || typeof THREE.WebGLRenderTarget !== 'function' || typeof THREE.ShaderMaterial !== 'function') return false;
     if (postRT && postMat) return true;
     try {
       const size = new THREE.Vector2();
       if (renderer.getDrawingBufferSize) renderer.getDrawingBufferSize(size);
-      const w = Math.max(2, size.x || canvasEl.width || 1280), h = Math.max(2, size.y || canvasEl.height || 720);
+      // teto do alvo do pós: Full HD+ inteiro pesava demais no celular
+      const capW = isCoarsePtr() ? 1600 : 2560;
+      const scale = Math.min(1, capW / Math.max(2, size.x || canvasEl.width || 1280));
+      const w = Math.max(2, Math.round((size.x || canvasEl.width || 1280) * scale));
+      const h = Math.max(2, Math.round((size.y || canvasEl.height || 720) * scale));
       postRT = new THREE.WebGLRenderTarget(w, h, {
         minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
         format: THREE.RGBAFormat, depthBuffer: true,
       });
-      if (preset().msaa && renderer.capabilities && renderer.capabilities.isWebGL2) postRT.samples = preset().msaa;
+      if (effectiveMsaa() && 'samples' in postRT) postRT.samples = effectiveMsaa();
       postRT.texture.encoding = THREE.sRGBEncoding; // cena sai codificada como no canvas
       postMat = new THREE.ShaderMaterial({
         depthTest: false, depthWrite: false,
@@ -2657,31 +2774,48 @@
       quad.frustumCulled = false;
       postScene.add(quad);
       return true;
-    } catch (e) { postRT = null; postMat = null; return false; }
+    } catch (e) { postBroken = true; noteDegraded('pós-processamento', e); postRT = null; postMat = null; return false; }
   }
   function renderWithPost(sceneRef, opts) {
     const o = opts || {};
     // rede de segurança: se o fps cair, o pós cede antes da resolução
-    const wantPost = preset().post > 0 && quality > 0.55 && ensurePost();
+    let wantPost = false;
+    try { wantPost = preset().post > 0 && quality > 0.55 && ensurePost(); } catch (e) { wantPost = false; }
     postActive = !!wantPost;
     if (!wantPost) { renderer.render(sceneRef, camera); return false; }
-    const size = new THREE.Vector2();
-    if (renderer.getDrawingBufferSize) renderer.getDrawingBufferSize(size);
-    if (size.x > 1 && (postRT.width !== size.x || postRT.height !== size.y)) {
-      postRT.setSize(size.x, size.y);
-      if (preset().msaa && renderer.capabilities && renderer.capabilities.isWebGL2) postRT.samples = preset().msaa;
-      postMat.uniforms.uRes.value.set(size.x, size.y);
+    try {
+      const size = new THREE.Vector2();
+      if (renderer.getDrawingBufferSize) renderer.getDrawingBufferSize(size);
+      const capW = isCoarsePtr() ? 1600 : 2560;
+      const scale = Math.min(1, capW / Math.max(2, size.x || 1280));
+      const tw = Math.max(2, Math.round((size.x || 1280) * scale));
+      const th = Math.max(2, Math.round((size.y || 720) * scale));
+      if (tw > 1 && (postRT.width !== tw || postRT.height !== th)) {
+        postRT.setSize(tw, th);
+        if (effectiveMsaa() && 'samples' in postRT) postRT.samples = effectiveMsaa();
+        postMat.uniforms.uRes.value.set(tw, th);
+      }
+      postMat.uniforms.uTime.value = performance.now() / 1000;
+      postMat.uniforms.uStrength.value = preset().post;
+      postMat.uniforms.uSpeed.value = clamp(o.speedK || 0, 0, 1);
+      postMat.uniforms.uDof.value = o.dof ? preset().post : 0;
+      renderer.setRenderTarget(postRT);
+      renderer.render(sceneRef, camera);
+      renderer.setRenderTarget(null);
+      renderer.render(postScene, postCam);
+      // erro de GL (shader/framebuffer) não lança exceção: detecta e desliga o pós
+      try {
+        const gl = renderer.getContext && renderer.getContext();
+        if (gl && gl.getError && gl.getError() !== 0) throw new Error('erro de GL no pós-processamento');
+      } catch (e) { throw e; }
+      postFrames++;
+      return true;
+    } catch (e) {
+      postBroken = true; postActive = false; noteDegraded('pós-processamento', e);
+      try { renderer.setRenderTarget(null); } catch (e2) {}
+      renderer.render(sceneRef, camera); // direto, sem pós: a corrida continua
+      return false;
     }
-    postMat.uniforms.uTime.value = performance.now() / 1000;
-    postMat.uniforms.uStrength.value = preset().post;
-    postMat.uniforms.uSpeed.value = clamp(o.speedK || 0, 0, 1);
-    postMat.uniforms.uDof.value = o.dof ? preset().post : 0;
-    renderer.setRenderTarget(postRT);
-    renderer.render(sceneRef, camera);
-    renderer.setRenderTarget(null);
-    renderer.render(postScene, postCam);
-    postFrames++;
-    return true;
   }
 
   // ---------- showroom do menu + pódio do fim de corrida (v5.0) ----------
@@ -2737,8 +2871,13 @@
     showScene.add(showPlatform);
     showScene.userData.env = env;
   }
+  let showBroken = false;
   function renderShowroom(state) {
-    if (!supported) return false;
+    if (!supported || showBroken) return false;
+    try { return renderShowroomReal(state); }
+    catch (e) { showBroken = true; noteDegraded('showroom 3D', e); return false; }
+  }
+  function renderShowroomReal(state) {
     if (!showScene) buildShowroom();
     const now = performance.now();
     if (!showT0) showT0 = now;
@@ -2816,7 +2955,16 @@
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     camera = new THREE.PerspectiveCamera(63, 16 / 9, 0.3, 1600);
-    canvasEl.addEventListener('webglcontextlost', e => { e.preventDefault(); supported = false; });
+    canvasEl.addEventListener('webglcontextlost', e => {
+      e.preventDefault(); supported = false; builtMap = null; showScene = null; showKey = ''; showCar = null;
+      postRT = null; postMat = null; postScene = null; noteDegraded('contexto WebGL perdido');
+    });
+    canvasEl.addEventListener('webglcontextrestored', () => {
+      supported = true; builtMap = null; showScene = null; showKey = ''; showCar = null; showBroken = false;
+      postBroken = false; cubeBroken = false; worldBrokenKey = '';
+      prewarmState = { map: null, total: 0, done: 0, ready: false, queued: false };
+      if (lastRaceState) prewarm({ map: lastRaceState.map, state: lastRaceState });
+    });
     supported = true;
     applySize();
     addEventListener('resize', applySize);
@@ -2833,7 +2981,9 @@
       renderer.shadowMap.enabled = preset().shadow > 0;
       applySize();
     }
-    if (rebuild) { builtMap = null; showScene = null; showKey = ''; showCar = null; cubeTimer = 0;
+    if (rebuild) { builtMap = null; showScene = null; showKey = ''; showCar = null; cubeTimer = 0; showBroken = false;
+      postBroken = false; cubeBroken = false; worldBrokenKey = ''; prewarmQueue = [];
+      prewarmState = { map: null, total: 0, done: 0, ready: false, queued: false };
       if (postRT && postRT.dispose) postRT.dispose(); postRT = null; postMat = null; postScene = null; } // cenário/sombras/reflexo/pós do novo preset
     if (!preset().cube && cubeRT) { if (cubeRT.dispose) cubeRT.dispose(); cubeRT = null; cubeCam = null; cubeRes = 0; }
   }
@@ -2841,15 +2991,17 @@
     return { resH: displayResH, preset: presetName, shadow: preset().shadow, particle: preset().particle,
       detail: preset().detail, fogFar: preset().fogFar,
       cube: preset().cube, cubeRace: preset().cubeRace, clearcoat: preset().clearcoat, weather: preset().weather,
-      tex: preset().tex, post: preset().post, msaa: preset().msaa,
+      tex: texSize(), post: postBroken ? 0 : preset().post, msaa: effectiveMsaa(),
       width: canvasEl ? canvasEl.width : 0, height: canvasEl ? canvasEl.height : 0 };
   }
   // Estado v10.0 pra testes/diagnóstico (reflexo, clima, exposição)
   function getFxState() {
     return {
-      version: '13.0', preset: presetName, grade: GRADE.name, saturation: GRADE.saturation, warmth: GRADE.warmth, cubeRes, cubeUpdates, cubeInRace,
-      post: { strength: preset().post, active: postActive, frames: postFrames, msaa: preset().msaa },
-      textures: { size: preset().tex, cached: pbrCache.size, anisotropy: maxAniso() },
+      version: '13.1', preset: presetName, grade: GRADE.name, saturation: GRADE.saturation, warmth: GRADE.warmth, cubeRes, cubeUpdates, cubeInRace,
+      post: { strength: preset().post, active: postActive, frames: postFrames, msaa: effectiveMsaa(), broken: postBroken },
+      textures: { size: texSize(), cached: pbrCache.size, anisotropy: maxAniso(), broken: pbrBroken },
+      prewarm: { ...prewarmState }, worldReady: isWorldReady(prewarmState.map || builtMap),
+      degraded: [...degraded], lastError,
       playerParts: playerCar ? playerCar.userData.partCount : null,
       playerVertices: playerCar ? playerCar.userData.vertexCount : null,
       clearcoat: preset().clearcoat,
@@ -2861,6 +3013,7 @@
   window.Race3D = {
     init, setDisplay, getDisplay, getFxState, paintMaterial, stepWeather, stepExposure, initWeather, CLIMATE, GRADE, THEMES,
     buildCar, buildTrafficCar, pbrSet, TRAFFIC_KINDS, PRESETS,
+    prewarm, isWorldReady,
     render,
     renderShowroom,
     resize: applySize,

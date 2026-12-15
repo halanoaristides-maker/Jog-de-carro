@@ -1,4 +1,4 @@
-// Asfalto Neon Multiplayer — cliente (v12.0: visual fotorrealista/natural, grade de câmera; gameplay arcade da v11 mantida — derrubadas, manobras/boost, score, slow-motion; reflexos dinâmicos, pintura clearcoat, exposição adaptativa e clima dinâmico da v10;
+// Asfalto Neon Multiplayer — cliente (v13.1: largada instantânea e sem travas — pré-aquecimento no menu, loop que nunca morre, watchdog de largada e fallback 2D se o 3D falhar; v12.0: visual fotorrealista/natural, grade de câmera; gameplay arcade da v11 mantida — derrubadas, manobras/boost, score, slow-motion; reflexos dinâmicos, pintura clearcoat, exposição adaptativa e clima dinâmico da v10;
 // HUD estilo GT, câmera de cockpit, áudio de motor por marcha; corrida 3D WebGL via race3d.js,
 // com fallback canvas pseudo-3D se o WebGL/CDN falhar; sem build)
 // Visual original desenhado por código: luz natural de foto, HUD limpo e discreto.
@@ -296,6 +296,7 @@ function selectMap(id) {
   if (!MAPS.some(m => m.id === id)) return;
   if (roomCode && !isHost) { $('mapHint').textContent = '🔒 Só o dono da sala troca o circuito — você está vendo o circuito atual da partida.'; return; }
   save.map = id; currentMap = id; persist(); renderMaps(); sfxClick();
+  schedulePrewarm(); // v13.1: prepara o circuito novo ainda no menu
   if (roomCode && isHost) send({ type: 'set_map', map: id });
 }
 renderMaps(); fillCarIcons();
@@ -397,7 +398,7 @@ function handle(m) {
     showTab('jogar'); $('menuCard').classList.add('hidden'); $('lobbyCard').classList.remove('hidden'); $('chatCard').classList.remove('hidden');
     $('roomCode').textContent = m.code;
     $('friendsStatus').innerHTML = `Você está no grupo <b>${esc(m.code)}</b>${isHost ? ' (você é o dono 👑)' : ''}. Mande o código pros amigos entrarem e converse abaixo.`;
-    renderMaps(); draw(false);
+    renderMaps(); schedulePrewarm(); draw(false);
     if (pendingInviteCode) { send({ type: 'race_invite', toCode: pendingInviteCode, roomCode: m.code }); pendingInviteCode = null; }
     chatLine(`Você entrou na sala <b>${m.code}</b>.`, 'sys');
   } else if (m.type === 'left') {
@@ -430,8 +431,14 @@ function handle(m) {
   }
   else if (m.type === 'race_invite') showRaceInvite(m);
   else if (m.type === 'dm_code') receiveFriendDm(m);
-  else if (m.type === 'race_countdown') { if (m.map) { currentMap = m.map; renderMaps(); } if (m.raceLength) raceLength = m.raceLength; startCountdown(m.seconds); }
-  else if (m.type === 'race_start') { if (m.map) currentMap = m.map; beginRace(); }
+  else if (m.type === 'race_countdown') {
+    try {
+      if (m.map) { currentMap = m.map; renderMaps(); }
+      if (m.raceLength) raceLength = m.raceLength;
+      startCountdown(m.seconds || 3);
+    } catch (e) { notifyDegraded('contagem multiplayer'); countdownOn = true; countdownStartAt = performance.now(); countdownTotal = m.seconds || 3; ensureLoop(); }
+  }
+  else if (m.type === 'race_start') { if (m.map) currentMap = m.map; beginRace(); } // beginRace garante o loop vivo
   else if (m.type === 'race_state') { for (const p of m.players) if (p.id !== myId) rivals.set(p.id, p); }
   else if (m.type === 'player_finished') chatLine(`🏁 ${esc(m.name)} terminou em ${m.place}º!`, 'sys');
   else if (m.type === 'race_results') showResults(m.results);
@@ -513,6 +520,37 @@ let racing = false, countdownOn = false, brakingNow = false, soloMode = false, o
 let finishing = false; // v7: desaceleração pós-chegada (sem frame congelado até o pódio)
 let bots = [], obstacles = [], nitroPickups = [], jumpT = 0, crashCooldownUntil = 0;
 let sparkBurst3d = null; // impacto recente pro renderizador 3D soltar faíscas no ponto certo
+// v13.1 robustez da largada: nenhuma falha gráfica pode impedir a partida
+let race3dBroken = false, degradedNoticeAt = 0, loopAlive = false;
+function notifyDegraded(what) {
+  try { console.warn('[AsfaltoNeon] degradado:', what); } catch (e) {}
+  const now = performance.now();
+  if (now - degradedNoticeAt < 8000) return; // aviso amigável, sem spam
+  degradedNoticeAt = now;
+  try { spawnPopup('⚠️ Gráficos simplificados pra largada não travar', '#f0ead8'); } catch (e) {}
+}
+function ensureLoop() {
+  if (loopAlive) return;
+  loopAlive = true;
+  requestAnimationFrame(loop);
+}
+let prewarmTimer = null;
+function schedulePrewarm() {
+  // Pré-aquece texturas/mundo/shaders do circuito atual ainda no menu,
+  // fatiado em tempo ocioso — nada pesado no clique de correr.
+  if (prewarmTimer) clearTimeout(prewarmTimer);
+  prewarmTimer = setTimeout(() => {
+    prewarmTimer = null;
+    try {
+      if (window.Race3D && Race3D.prewarm && !racing && !countdownOn) {
+        Race3D.prewarm({ map: currentMap, state: {
+          map: currentMap, raceLength, lapLength: LAP_LEN, laps: RACE_LAPS,
+          trackPoint, curvatureAt, cars: CARS, saveCar: save.car, saveColor: save.color, custom: save.custom,
+        } });
+      }
+    } catch (e) { /* pré-aquecimento é bônus: nunca quebra o menu */ }
+  }, 350);
+}
 const LANE_MAX = 2.2;    // pista larga (v4.0): 5 faixas, lane vai de -2.2 a 2.2
 const me = { progress: 0, speed: 0, lane: 0, nitro: 50, tilt: 0, steerVel: 0, latVel: 0, yaw: 0, yawVel: 0, gear: 1, rpm: 0.24, pitch: 0, roll: 0, jumpH: 0, jumpVy: 0, slip: 0, throttle: 0 };
 let traffic = [], lastT = 0, sendTimer = 0, finishedSent = false;
@@ -1608,6 +1646,17 @@ function goHome() {
 
 // ---------- corrida ----------
 function startCountdown(sec) {
+  // v13.1: contagem ligada ANTES de qualquer trabalho que possa falhar;
+  // o watchdog do loop larga a corrida mesmo se algo aqui quebrar.
+  countdownOn = true; countdownStartAt = performance.now(); countdownTotal = sec || 3;
+  try { startCountdownReal(sec || 3); }
+  catch (e) {
+    notifyDegraded('contagem');
+    try { $('hud').classList.remove('hidden'); $('touch').classList.remove('hidden'); $('countdown').classList.remove('hidden'); } catch (e2) {}
+  }
+  ensureLoop();
+}
+function startCountdownReal(sec) {
   stopMenuLoop();
   $('results').classList.add('hidden'); $('hud').classList.remove('hidden'); $('touch').classList.remove('hidden');
   me.progress = 0; me.speed = 0; me.lane = 0; me.nitro = 50; me.tilt = 0; me.steerVel = 0; me.latVel = 0; me.yaw = 0; me.yawVel = 0; me.gear = 1; me.rpm = 0.24; me.pitch = 0; me.roll = 0; me.jumpH = 0; me.jumpVy = 0; me.slip = 0; sparkBurst3d = null;
@@ -1644,15 +1693,19 @@ function startCountdown(sec) {
   showNum(n); setLights(sec + 2);
   const iv = setInterval(() => { n--; if (n <= 0) { clearInterval(iv); showNum('VAI!'); setLights('green'); setTimeout(() => { cd.classList.add('hidden'); if (lights) lights.classList.add('hidden'); }, 650); } else { showNum(n); setLights(n + 2); } }, 1000);
   lastT = performance.now();
-  requestAnimationFrame(loop);
+  ensureLoop();
 }
-function beginRace() { countdownOn = false; racing = true; lastT = performance.now(); raceStartAt = performance.now(); }
+function beginRace() {
+  countdownOn = false; racing = true; lastT = performance.now(); raceStartAt = performance.now();
+  try { const cd = $('countdown'); if (cd) cd.classList.add('hidden'); } catch (e) {}
+  ensureLoop(); // v13.1: largada garante o loop vivo, aconteça o que acontecer
+}
 function startSolo() { // treino solo contra o relógio (sem sala, não mexe no multiplayer)
   if (roomCode || racing || countdownOn) return;
   save.name = save.name || 'Piloto'; persist();
   soloMode = true; currentMap = save.map; raceLength = LAP_LEN * RACE_LAPS; renderMaps();
-  startCountdown(3);
-  setTimeout(() => { if (soloMode) beginRace(); }, 3000);
+  try { startCountdown(3); } catch (e) { notifyDegraded('contagem solo'); }
+  setTimeout(() => { if (soloMode) beginRace(); }, 3000); // largada garantida
 }
 function resultsPanel(title, sub, rowsHtml, prize, bestHtml, buttonsHtml) {
   return `<div class="resPanel"><div class="ccKicker">🏁 Resultado oficial</div><h2>${title}</h2><div class="resSub">${sub}</div>${rowsHtml}` +
@@ -1714,8 +1767,8 @@ function startOffline() {
       _tilt: 0, _lastLane: 0, pitch: 0, roll: 0,
     };
   });
-  startCountdown(3);
-  setTimeout(() => { if (offlineMode) beginRace(); }, 3000);
+  try { startCountdown(3); } catch (e) { notifyDegraded('contagem offline'); }
+  setTimeout(() => { if (offlineMode) beginRace(); }, 3000); // largada garantida
 }
 function updateBots(dt) {
   const diff = DIFFICULTY[save.difficulty] || DIFFICULTY.normal;
@@ -1927,6 +1980,15 @@ function burstSparks(x, y, n) {
 }
 
 function loop(t) {
+  loopAlive = false;
+  try { loopFrame(t); }
+  catch (e) { notifyDegraded('frame da corrida'); } // v13.1: um frame ruim não mata a partida
+  if (racing || countdownOn || finishing) ensureLoop();
+}
+function loopFrame(t) {
+  // watchdog: contagem offline/solo estourou o tempo -> larga de qualquer jeito
+  if (countdownOn && (offlineMode || soloMode) &&
+      performance.now() - countdownStartAt > countdownTotal * 1000 + 250) beginRace();
   const rawMs = t - lastT;
   const rawDt = Math.min(0.05, rawMs / 1000 || 0.016); lastT = t; // dt com teto: não espirala
   if (arcade.slowmo > 0) arcade.slowmo = Math.max(0, arcade.slowmo - rawDt);
@@ -2290,7 +2352,6 @@ function loop(t) {
       if (hudCache.rows !== rows) { hudEls.ranking.innerHTML = rows; hudCache.rows = rows; }
     }
   }
-  if (racing || countdownOn || finishing) requestAnimationFrame(loop);
 }
 
 // ---------- cenário ----------
@@ -2760,17 +2821,23 @@ function draw(usingNitro) {
   const neon = currentMap === 'neon';
   const W = canvas.width, H = canvas.height;
   if (!W || !H) return;
-  if ((racing || countdownOn || finishing) && window.Race3D && Race3D.supported) { // v9: finishing também é 3D (antes caía no cenário 2D após a chegada)
-    const ok = Race3D.render({
+  if ((racing || countdownOn || finishing) && window.Race3D && Race3D.supported && !race3dBroken) { // v9: finishing também é 3D
+    let ok = false;
+    try { ok = Race3D.render({
       map: currentMap, me, rivals: [...rivals.values()], traffic, obstacles, nitroPickups,
       raceLength, lapLength: LAP_LEN, laps: RACE_LAPS, trackPoint, curvatureAt, cars: CARS, saveCar: save.car, saveColor: save.color, custom: save.custom, jumpLift: me.jumpH || 0,
       usingNitro: !!usingNitro, braking: brakingNow, jumpT, shake, racing, arcade: { slowmo: arcade.slowmo > 0, damage: arcade.damage, mult: arcade.mult, score: arcade.score },
       countdown: countdownOn, cameraMode: save.camera,
       countdownK: countdownOn ? clamp((performance.now() - countdownStartAt) / (countdownTotal * 1000), 0, 1) : 1,
       sparkBurst: sparkBurst3d,
-    });
+    }); } catch (e) {
+      // v13.1: falha do 3D nunca trava a partida — 2D assume na hora
+      race3dBroken = true; ok = false; notifyDegraded('renderizador 3D');
+    }
     sparkBurst3d = null;
     if (ok) { document.body.classList.add('racing3d'); drawOverlayFx(usingNitro); return; }
+    // mundo 3D ainda preparando (pré-aquecimento): visual simples por enquanto,
+    // a largada NÃO espera — o 3D entra sozinho quando ficar pronto.
   }
   if (!racing && !countdownOn && !finishing) { // menu/pódio: nada de cenário 2D residual
     document.body.classList.remove('racing3d');
@@ -3442,7 +3509,9 @@ const RESOLUTIONS = [
 const PRESET_LABELS = { basico: 'Básico', medio: 'Médio', alto: 'Alto', ultra: 'Ultra' };
 function applyDisplaySettings() {
   document.body.dataset.hud = save.settings.hud;
+  race3dBroken = false; // trocar preset/resolução dá nova chance ao 3D
   if (window.Race3D && Race3D.setDisplay) Race3D.setDisplay({ resH: save.settings.resolution, preset: save.settings.preset });
+  schedulePrewarm(); // v13.1: re-prepara texturas/mundo do novo preset no menu
   resize();
   const el = $('displayApplied');
   if (el) {
@@ -3661,8 +3730,9 @@ $('friendDmInput').addEventListener('keydown', e => { if (e.key === 'Enter') sen
 renderFriends();
 applyDisplaySettings();
 
-if (window.Race3D) Race3D.init();
+if (window.Race3D) { try { Race3D.init(); } catch (e) { race3dBroken = true; } }
 resize();
+schedulePrewarm(); // v13.1: pré-aquece o circuito salvo ainda no menu/showroom
 renderMaps(); // agora com o traçado pronto pro cartão do circuito
 updateTopbar();
 startMenuLoop(false);
