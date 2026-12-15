@@ -19,7 +19,7 @@
   const elevAt = s => Math.sin(s * 6.2831853 * 2 / 4200) * 4.4
     + Math.sin(s * 6.2831853 * 5 / 4200 + 1.7) * 1.7
     + Math.sin(s * 6.2831853 * 11 / 4200 + 0.6) * 0.5;
-  const CAMERA_BACK = 8.1; // v9.0: câmera de terceira pessoa mais perto do carro
+  const CAMERA_BACK = 7.3; // v11.0: câmera arcade baixa e perto (sensação de velocidade)
 
   let renderer = null, scene = null, camera = null, canvasEl = null;
   let supported = false, builtMap = null, quality = 1, frameEma = 16, qualTimer = 0;
@@ -1652,7 +1652,11 @@
     playerCar.userData.ledRed.emissiveIntensity = state.braking && me.speed > 20 ? 5.5 : 2.4;
     for (const fl of playerCar.userData.flames) {
       fl.visible = !!state.usingNitro;
-      if (fl.visible) fl.scale.set(1, 0.85 + Math.random() * 0.55, 1);
+      if (fl.visible) {
+        const m = (state.arcade && state.arcade.mult) || 1;
+        fl.scale.set(1.5 + m * 0.28, 1.5 + Math.random() * 0.9 + m * 0.35, 1.5 + m * 0.28); // v11 chamas grandes
+        if (fl.material) fl.material.color.setHex(m >= 3 ? 0x35c8ff : 0xff7a1a); // laranja -> azul no multiplicador alto
+      }
     }
 
     // rivais/bots
@@ -1669,7 +1673,9 @@
       const car = ensureCar(slot, variant, r.color || '#ffffff');
       const dLane = (r.lane - (slot.lastLane ?? r.lane)) / Math.max(dt, 0.008);
       slot.lastLane = r.lane;
-      placeCar(slot.group, state, r.progress, r.lane, r._yaw || 0, clamp(dLane, -2, 2), r.speed || 0, dt, 0);
+      const wrecked = r.wreckedUntil && performance.now() < r.wreckedUntil;
+      placeCar(slot.group, state, r.progress, r.lane, wrecked ? (r.yaw || r._yaw || 0) : (r._yaw || 0), clamp(dLane, -2, 2), r.speed || 0, dt, wrecked ? Math.abs(Math.sin(performance.now() / 130)) * 0.55 : 0);
+      slot.group.rotation.z += wrecked ? Math.sin(performance.now() / 110) * 0.55 : 0; // capotando
       slot.group.visible = Math.abs(r.progress - me.progress) < 420;
       for (const fl of car.userData.flames) {
         fl.visible = !!r.nitroOn;
@@ -1697,7 +1703,7 @@
       const t = nearTraffic[i];
       if (!t) { slot.group.visible = false; return; }
       ensureCar(slot, t.variant, t.color);
-      placeCar(slot.group, state, t.at, t.lane, t.yaw || 0, 0, t.speed, dt, 0);
+      placeCar(slot.group, state, t.at, t.lane, t.dir < 0 ? Math.PI : (t.yaw || 0), 0, Math.abs(t.speed), dt, 0); // contramão vem de frente
       slot.group.visible = true;
     });
 
@@ -1848,7 +1854,7 @@
     playerCar.visible = camMode !== 'cockpit'; // cockpit: painel é overlay 2D do game.js
     const backDist = CAMERA_BACK - speedK * 0.8 + (state.usingNitro ? 0.7 : 0); // v9: mais perto
     let tx = pf.x - pf.fwdX * backDist + pf.rightX * clamp(-(me.steerVel || 0) * 0.55, -1.6, 1.6);
-    let ty = pf.y + 2.72 + speedK * 0.30;
+    let ty = pf.y + 2.28 + speedK * 0.22; // v11: mais baixa
     let tz = pf.z - pf.fwdZ * backDist + pf.rightZ * clamp(-(me.steerVel || 0) * 0.55, -1.6, 1.6);
     let lookX = pf.x + pf.fwdX * 15, lookY = elevAt(me.progress + 15) + 1.25, lookZ = pf.z + pf.fwdZ * 15; // olhar acompanha a ladeira
     if (!state.countdown && camMode === 'cockpit') {
@@ -1884,7 +1890,7 @@
       camPos.y + (Math.random() - 0.5) * shakeAmp * 0.7,
       camPos.z + (Math.random() - 0.5) * shakeAmp);
     camera.lookAt(lookX, lookY, lookZ);
-    const targetFov = 63 + speedK * 9 + (state.usingNitro ? 7 : 0);
+    const targetFov = 66 + speedK * 13 + (state.usingNitro ? 11 : 0) + ((state.arcade && state.arcade.mult) || 1) * (state.usingNitro ? 1.6 : 0); // v11 FOV abre forte no boost
     if (Math.abs(camera.fov - targetFov) > 0.05) {
       camera.fov = lerp(camera.fov, targetFov, 0.08);
       camera.updateProjectionMatrix();
@@ -2041,7 +2047,7 @@
     if (!renderer || !renderer.getContext()) { supported = false; return false; }
     renderer.outputEncoding = THREE.sRGBEncoding;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = 1.18; // v11 grade quente/saturada
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     camera = new THREE.PerspectiveCamera(63, 16 / 9, 0.3, 1600);

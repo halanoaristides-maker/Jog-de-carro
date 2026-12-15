@@ -3,7 +3,7 @@
 // versão nova; o cache só entra se estiver offline). Assim ninguém fica preso
 // numa versão velha depois de uma atualização no servidor.
 // WebSocket não passa por service worker, então o multiplayer não é afetado.
-const CACHE = 'asfalto-neon-v12';
+const CACHE = 'asfalto-neon-v13';
 const APP_SHELL = [
   '/',
   '/index.html',
