@@ -7,10 +7,10 @@ const zlib = require('zlib');
 const { WebSocketServer } = require('ws');
 
 const PORT = process.env.PORT || 3000;
-// Versão do build Godot Web em public/godot-web (cache-busting v1.2.0):
+// Versão do build Godot Web em public/godot-web (cache-busting v1.3.0):
 // o Safari do iPhone já rodou build velho por cache; tudo em /godot-web/
 // sai com no-store e o index.html é reescrito com ?v=<versão> nos assets.
-const GODOT_WEB_VERSION = '1.2.0';
+const GODOT_WEB_VERSION = '1.3.0';
 const NO_STORE = {
   'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
   Pragma: 'no-cache',
